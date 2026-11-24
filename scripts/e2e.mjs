@@ -306,6 +306,7 @@ await page.evaluate(() => localStorage.clear());
 await page.reload(); await wait(400);
 await tid('path-yaya').click();
 check((await hash()) === '#y-welcome', 'yaya -> welcome');
+await wait(300); // the phone layout slides screens in; read the text once the helper screen is showing
 check(await has('Trabahong may respeto'), 'yaya defaults to Tagalog');
 await shot('y-welcome');
 await tid('send-code').click();
