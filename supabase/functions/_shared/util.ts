@@ -27,10 +27,12 @@ export async function getUser(req: Request): Promise<User | null> {
     headers: { Authorization: auth, apikey: ANON_KEY || SERVICE_KEY, 'Content-Type': 'application/json' },
     body: '{}',
   });
-  if (r.status === 404) return getUserFromAuth(auth); // whoami not there yet (migration 0008 not applied)
-  if (!r.ok) return null;
-  const u = await r.json();
-  return u?.id ? { id: u.id, email: u.email ?? undefined } : null;
+  if (r.ok) {
+    const u = await r.json().catch(() => null);
+    if (u?.id) return { id: u.id, email: u.email ?? undefined };
+  }
+  // A Supabase Auth token from before the switch (or whoami unreachable): ask Supabase Auth, as before.
+  return getUserFromAuth(auth);
 }
 
 async function getUserFromAuth(auth: string): Promise<User | null> {
