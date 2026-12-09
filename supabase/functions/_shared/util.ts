@@ -10,13 +10,30 @@ export const json = (body: unknown, status = 200) =>
 
 export const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';
 export const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 
 export type User = { id: string; email?: string };
 
-/** The signed-in user behind the request's Bearer token, or null. */
+/**
+ * The signed-in user behind the request's Bearer token, or null.
+ * Asks PostgREST (rpc whoami), which checks the token exactly like any other API call: access tokens from our own
+ * login server (trusted through Third-Party Auth) and, until they run out, older Supabase Auth tokens.
+ */
 export async function getUser(req: Request): Promise<User | null> {
   const auth = req.headers.get('Authorization');
-  if (!auth) return null;
+  if (!auth || !/^Bearer\s+\S+$/.test(auth)) return null;
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/whoami`, {
+    method: 'POST',
+    headers: { Authorization: auth, apikey: ANON_KEY || SERVICE_KEY, 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  if (r.status === 404) return getUserFromAuth(auth); // whoami not there yet (migration 0008 not applied)
+  if (!r.ok) return null;
+  const u = await r.json();
+  return u?.id ? { id: u.id, email: u.email ?? undefined } : null;
+}
+
+async function getUserFromAuth(auth: string): Promise<User | null> {
   const r = await fetch(`${SB_URL}/auth/v1/user`, { headers: { Authorization: auth, apikey: SERVICE_KEY } });
   if (!r.ok) return null;
   const u = await r.json();

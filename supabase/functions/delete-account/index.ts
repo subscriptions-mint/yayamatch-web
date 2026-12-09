@@ -1,8 +1,9 @@
 // Deletes the caller's YayaMatch account ("Delete my account" in the app).
-// Removes their photo and voice files, then their sign-in (the auth user). The profile, card, checks, likes,
-// passes, blocks, matches with their messages, hires, purchases and reports go with it (ON DELETE CASCADE).
+// Removes their photo and voice files, then their login account (login_delete_account, migration 0008). The
+// profile, card, checks, likes, passes, blocks, matches with their messages, hires, purchases and reports go with
+// it (ON DELETE CASCADE), and so do their Google/Facebook links and sessions.
 // The shared sample sign-ins can't be deleted.
-import { SB_URL, SERVICE_KEY, cors, getUser, json, profileOf } from '../_shared/util.ts';
+import { SB_URL, SERVICE_KEY, cors, db, getUser, json, profileOf } from '../_shared/util.ts';
 
 const admin = { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` };
 
@@ -36,8 +37,17 @@ Deno.serve(async (req) => {
     if (profile?.demo_login) return json({ error: 'the shared sample sign-ins cannot be deleted' }, 403);
     await removeFolder('photos', user.id);
     await removeFolder('voice', user.id);
-    const r = await fetch(`${SB_URL}/auth/v1/admin/users/${user.id}`, { method: 'DELETE', headers: admin });
-    if (!r.ok) return json({ error: 'could not delete the account', detail: await r.text() }, 502);
+    let gone = false;
+    try {
+      gone = (await db('rpc/login_delete_account', { method: 'POST', body: JSON.stringify({ p_account: user.id }) })) === true;
+    } catch (e) {
+      if (!/ 404 /.test(String(e))) throw e;
+    }
+    if (!gone) {
+      // before migration 0008: the profile hangs off the Supabase Auth user
+      const r = await fetch(`${SB_URL}/auth/v1/admin/users/${user.id}`, { method: 'DELETE', headers: admin });
+      if (!r.ok) return json({ error: 'could not delete the account', detail: await r.text() }, 502);
+    }
     return json({ deleted: true });
   } catch (e) {
     return json({ error: String(e) }, 500);

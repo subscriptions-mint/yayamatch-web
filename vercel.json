@@ -4,6 +4,15 @@
   "installCommand": "npm install --no-audit --no-fund",
   "buildCommand": "node scripts/build.mjs --live",
   "outputDirectory": "dist-live",
+  "regions": [
+    "sin1"
+  ],
+  "rewrites": [
+    {
+      "source": "/api/auth/:path*",
+      "destination": "/api/auth?route=:path*"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",
