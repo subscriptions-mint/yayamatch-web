@@ -395,7 +395,7 @@ export const tl: Dict = {
     },
     loading: 'Naglo-load…', payCancelled: 'Kinansela ang bayad. Walang nasingil sa’yo.', testPay: 'Test mode: walang perang gagalaw.',
     confirming: 'Kinukumpirma ang bayad mo…', confirmingS: 'Ilang segundo lang ito kadalasan.', notYet: 'Wala pa kaming natatanggap na bayad. Kung nagbayad ka, lalabas ito dito maya-maya.', retry: 'Tingnan ulit',
-    idWaiting: 'Kinukuha ang resulta…', idReviewT: 'Sinusuri pa ang ID mo', idReviewB: 'Ipapakita namin ang check at ang petsa kapag tapos na, kadalasan sa loob ng isang araw.',
+    idWaiting: 'Kinukuha ang resulta…', idPausedT: 'Malapit na ang ID check', idPausedB: 'Pwede ka nang mag-chat kahit wala pa nito. Sasabihan ka namin kapag bukas na ang ID check.', idReviewT: 'Sinusuri pa ang ID mo', idReviewB: 'Ipapakita namin ang check at ang petsa kapag tapos na, kadalasan sa loob ng isang araw.',
     idFailT: 'Hindi namin na-check ang ID mo', idFailB: 'Subukan ulit gamit ang malinaw na litrato ng harap ng ID mo.', idRetry: 'Subukan ulit',
     readFail: 'Hindi namin nabasa ang biodata. Pwede mong i-fill in nang ikaw mismo.', reading: 'Binabasa ang biodata mo…',
     emailRow: 'Email', phonePrivate: 'Mobile number (pribado)', phoneNone: 'Wala pa. Idadagdag mo ito kapag ibinigay mo ang number mo.', admin: 'Admin console',

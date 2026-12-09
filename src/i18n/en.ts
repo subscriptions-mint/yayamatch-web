@@ -394,7 +394,7 @@ export const en = {
     },
     loading: 'Loading…', payCancelled: 'Payment cancelled. You were not charged.', testPay: 'Test mode: no money moves.',
     confirming: 'Confirming your payment…', confirmingS: 'This usually takes a few seconds.', notYet: 'We have not received the payment yet. If you paid, it shows here shortly.', retry: 'Check again',
-    idWaiting: 'Getting your result…', idReviewT: 'Your ID is being reviewed', idReviewB: 'We show the check and its date once it is done, usually within a day.',
+    idWaiting: 'Getting your result…', idPausedT: 'ID checks are coming soon', idPausedB: 'You can chat without one for now. We will tell you when the ID check opens.', idReviewT: 'Your ID is being reviewed', idReviewB: 'We show the check and its date once it is done, usually within a day.',
     idFailT: 'We could not check your ID', idFailB: 'Please try again with a clear photo of the front of your ID.', idRetry: 'Try again',
     readFail: 'We could not read the biodata. You can fill it in yourself.', reading: 'Reading your biodata…',
     emailRow: 'Email', phonePrivate: 'Mobile number (private)', phoneNone: 'Not added yet. You add it when you share your number.', admin: 'Admin console',

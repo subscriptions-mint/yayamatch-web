@@ -7,6 +7,8 @@ export interface YmConfig {
   appUrl?: string;
   /** Public Google OAuth Client ID for "Sign in with Google" (not a secret). */
   googleClientId?: string;
+  /** 'paused' until real ID checks (Didit) are connected: no ID gate before chats, no test passes. */
+  idChecks?: 'paused';
 }
 
 declare global { interface Window { __YM_CONFIG__?: YmConfig } }
@@ -22,6 +24,9 @@ export const LIVE = !!CONFIG;
 
 /** Staging only: sample accounts are listed on Welcome when a seed password is configured. */
 export const SEEDS_ON = !!CONFIG?.seedPassword;
+
+/** Live build with ID checks paused (Didit not connected yet): chats open without an ID check, and the ID check screens say it's coming. */
+export const ID_CHECKS_PAUSED = CONFIG?.idChecks === 'paused';
 
 /** Where Supabase, Didit and PayMongo send people back to. */
 export function appUrl(): string {

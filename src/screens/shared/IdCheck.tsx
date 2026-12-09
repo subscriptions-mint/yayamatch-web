@@ -10,7 +10,7 @@ import { settle, startIdCheck, finishIdCheck, pollIdCheck, consumeDidit } from '
 import { ID_TYPES, type IdType } from '../../data/constants';
 import { useIsDesktop } from '../../lib/useIsDesktop';
 import { SlimHeader, BrandPanel } from '../../components/desktop';
-import { LIVE } from '../../lib/config';
+import { LIVE, ID_CHECKS_PAUSED } from '../../lib/config';
 import type { Side } from '../../lib/types';
 
 type Phase = 'choose' | 'starting' | 'id' | 'selfie' | 'checking' | 'polling' | 'done' | 'review' | 'failed';
@@ -101,6 +101,10 @@ function IdCheckFlow({ side }: { side: Side }) {
       </Screen>
     );
   };
+  // Didit isn't connected yet: say so instead of running a pretend check.
+  if (ID_CHECKS_PAUSED && !st.idCheck) {
+    return result('clock', t('live.idPausedT'), t('live.idPausedB'), <Button block={!desk} onClick={afterDone} testId="id-continue">{t('common.continue')}</Button>, false);
+  }
   if (phase === 'done' && st.idCheck) {
     return result('check', t(k('doneT')), t(k('doneB'), { month: monthLabel(t, st.idCheck.month) }),
       <Button block={!desk} onClick={afterDone} testId="id-continue">{t('common.continue')}</Button>);

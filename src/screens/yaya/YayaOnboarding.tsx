@@ -8,7 +8,7 @@ import {
 
 import { patchYaya, setPhone, applyBiodata, startManualYaya, finishYayaOnboarding, readBiodataPhoto, setYayaPhoto, setYayaVoice } from '../../lib/actions';
 import { ROLES, ROLE_ICON, SKILLS, SKILL_ICON, CARED_FOR, COUNTRIES, START, MIN_HELPER_AGE, WORK_START_AGE, RATE_MAX, RATE_STEP, type Role, type City } from '../../data/constants';
-import { LIVE, SEEDS_ON } from '../../lib/config';
+import { LIVE, SEEDS_ON, ID_CHECKS_PAUSED } from '../../lib/config';
 import { isValidPhone } from '../shared/Shared';
 import { formatPhone } from '../family/FamilyOnboarding';
 import { rateFloor, yayaStrength } from '../../lib/match';
@@ -468,7 +468,7 @@ export function YayaReady() {
     </div>
   );
   const extras = <>
-    {!y.idCheck && (
+    {!y.idCheck && !ID_CHECKS_PAUSED && (
       <button type="button" className="banner mt-12" style={{ background: '#fff' }} onClick={() => nav('y-idcheck')}>
         <span className="list-row__icon"><Icon name="id" size={20} /></span><span className="flex1"><strong style={{ fontWeight: 600 }}>{t('ya.ready.addId')}</strong><br /><span className="muted">{t('ya.ready.addIdS')}</span></span><Icon name="next" size={20} />
       </button>

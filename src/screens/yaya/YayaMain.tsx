@@ -8,7 +8,7 @@ import {
   interestHousehold, hideHousehold, unhideHousehold, resetHidden, toggleAvailable, sendYayaMessage, shareYayaNumber, planYayaCall, confirmYayaHired,
   setYayaVisible, readChat, blockParty, unblockParty, markMatchSeen, resetDemo, logout, enterSide, setLang, settle, watchChat, yayaCanSend,
 } from '../../lib/actions';
-import { LIVE } from '../../lib/config';
+import { LIVE, ID_CHECKS_PAUSED } from '../../lib/config';
 import { familiesList, familiesLikingYou, householdById, yayaStrength, planLeft } from '../../lib/match';
 import { minWageFor, regionOf, ROLE_ICON } from '../../data/constants';
 import type { Household } from '../../lib/types';
@@ -83,7 +83,7 @@ export function YayaFamilies() {
               <div className="row"><span className="strong flex1">{t('ya.ready.strength')}</span><span className="strong" style={{ color: 'var(--ok)' }}>{strength}%</span></div>
               <div className="bar mt-8" style={{ background: '#F1E1E5' }}><i style={{ width: `${strength}%` }} /></div>
               <div className="mt-8">
-                {!y.idCheck && <button type="button" className="list-row" onClick={() => nav('y-idcheck')}><span className="list-row__icon"><Icon name="id" size={19} /></span><div className="flex1"><b>{t('ya.ready.addId')}</b><small>{t('ya.ready.addIdS')}</small></div><Icon name="next" size={18} /></button>}
+                {!y.idCheck && !ID_CHECKS_PAUSED && <button type="button" className="list-row" onClick={() => nav('y-idcheck')}><span className="list-row__icon"><Icon name="id" size={19} /></span><div className="flex1"><b>{t('ya.ready.addId')}</b><small>{t('ya.ready.addIdS')}</small></div><Icon name="next" size={18} /></button>}
                 {!y.nbi && !LIVE && <button type="button" className="list-row" onClick={() => nav('y-ready')}><span className="list-row__icon"><Icon name="file" size={19} /></span><div className="flex1"><b>{t('ya.ready.addNbi')}</b><small>{t('ya.ready.addNbiS')}</small></div><Icon name="next" size={18} /></button>}
                 {!y.voiceSec && <button type="button" className="list-row" onClick={() => { setUi({ editing: true }); nav('y-intro'); }}><span className="list-row__icon"><Icon name="mic" size={19} /></span><div className="flex1"><b>{t('ya.me.editIntro')}</b><small>{t('ya.me.noVoice')}</small></div><Icon name="next" size={18} /></button>}
               </div>

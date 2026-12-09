@@ -4,7 +4,8 @@
 //   node scripts/build.mjs --watch   -> rebuild dist/ on change
 //   node scripts/build.mjs --live    -> dist-live/: the app on Supabase. Reads from the environment:
 //        YM_SUPABASE_URL, YM_SUPABASE_KEY (default: live.config.json), YM_SEED_PASSWORD, YM_APP_URL (optional),
-//        YM_GOOGLE_CLIENT_ID (optional, public; default: live.config.json googleClientId)
+//        YM_GOOGLE_CLIENT_ID (optional, public; default: live.config.json googleClientId),
+//        YM_ID_CHECKS (paused | on; default: live.config.json idChecks, else on)
 //   --out <dir> writes somewhere else (the live e2e test uses this).
 import { build, context } from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync, rmSync, existsSync } from 'node:fs';
@@ -43,6 +44,8 @@ if (live) {
     }
     cfg.googleClientId = gid;
   }
+  // ID checks: 'paused' until Didit is connected (live.config.json idChecks, or YM_ID_CHECKS=paused|on).
+  if ((env.YM_ID_CHECKS || defaults.idChecks || 'on').trim() === 'paused') cfg.idChecks = 'paused';
   configJs = `window.__YM_CONFIG__=${JSON.stringify(cfg).replace(/</g, '\\u003c')};`;
 }
 

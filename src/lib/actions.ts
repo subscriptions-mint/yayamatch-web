@@ -7,7 +7,10 @@ import { translate, peso, pesoRange, daysLabel, makeT, hoursLabel, workDaysLabel
 import { helperById, householdById, helperFit, householdFit, hasPass, likesLeft, chatUnlocked, openFreeChats, freeChatCap, helperName, rateFloor } from './match';
 import { DURATIONS_H, PRICES, type Product, type IdType, AVAILABLE_HOURS, type Role, type Skill, type SpokenLang, type Day, LANGS, ROLES, SKILLS, DAYS } from '../data/constants';
 import { nav } from './router';
-import { LIVE } from './config';
+import { LIVE, ID_CHECKS_PAUSED } from './config';
+
+/** The ID check comes before the first message, unless ID checks are paused (live build, Didit not connected yet). */
+const idOk = (x: { idCheck?: unknown }) => ID_CHECKS_PAUSED || !!x.idCheck;
 import * as live from './live/actions';
 import { watchChat as liveWatch } from './live/sync';
 import { toCity } from './live/map';
@@ -137,7 +140,7 @@ export function familyCanSend(id: string): SendResult {
   const f = getState().family;
   const c = f.chats[id];
   if (!c) return 'locked';
-  if (!f.idCheck) return 'needs_id';
+  if (!idOk(f)) return 'needs_id';
   if (chatUnlocked(f, id)) return 'ok';
   if (c.openerUsed) return 'locked';
   if (openFreeChats(f) >= freeChatCap) return 'capped';
@@ -209,7 +212,7 @@ function scheduleHelperReply(id: string, incoming: string) {
 
 /** "Plan a call or meeting": a plan card in the chat. No calls happen inside the app. */
 export function planFamilyCall(id: string, p: PlanInput): SendResult | Promise<SendResult> {
-  if (!getState().family.idCheck) return 'needs_id';
+  if (!idOk(getState().family)) return 'needs_id';
   if (LIVE) return live.sendPlan('family', id, p);
   setState(s => {
     const c = s.family.chats[id];
@@ -454,7 +457,7 @@ export function createYayaMatch(id: string) {
 export function yayaCanSend(id: string): SendResult {
   const y = getState().yaya;
   if (!y.chats[id]) return 'locked';
-  if (!y.idCheck) return 'needs_id';
+  if (!idOk(y)) return 'needs_id';
   return 'ok';
 }
 export function sendYayaMessage(id: string, text: string): SendResult | Promise<SendResult> {
@@ -527,14 +530,14 @@ function scheduleFamilyReply(id: string, incoming: string) {
 }
 
 export function planYayaCall(id: string, p: PlanInput): SendResult | Promise<SendResult> {
-  if (!getState().yaya.idCheck) return 'needs_id';
+  if (!idOk(getState().yaya)) return 'needs_id';
   if (LIVE) return live.sendPlan('yaya', id, p);
   setState(s => { const c = s.yaya.chats[id]; if (!c) return; c.callAt = p.at; c.messages.push(msg('me', '', 'plan', { at: p.at, how: p.how, note: p.note, mine: true })); });
   return 'ok';
 }
 /** Share-number, after the yaya ticks the three pre-checks. Live: `phone` is saved privately first. */
 export function shareYayaNumber(id: string, phone?: string): SendResult | Promise<SendResult> {
-  if (!getState().yaya.idCheck) return 'needs_id';
+  if (!idOk(getState().yaya)) return 'needs_id';
   if (LIVE) return live.shareNumber(id, phone ?? getState().yaya.phoneShare);
   setState(s => { const c = s.yaya.chats[id]; if (!c) return; c.iShared = true; c.messages.push(msg('system', '', 'number', { mine: true })); });
   return 'ok';

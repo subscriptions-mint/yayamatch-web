@@ -19,7 +19,7 @@ export function createMock({ helpers, households, seedPassword, appUrl }) {
   const storage = new Map(); // bucket/path -> { body, type }
   const mail = {}; // email -> last code
   const calls = []; // rpc and function names, in order
-  const flags = { diditLive: false, paymongoLive: false, has0003: true, providers: { google: true, facebook: false }, googleClientId: 'test-client.apps.googleusercontent.com' };
+  const flags = { diditLive: false, paymongoLive: false, has0003: true, idChecksRequired: true, providers: { google: true, facebook: false }, googleClientId: 'test-client.apps.googleusercontent.com' };
   let clock = Date.now() - 3600_000;
   const tick = () => new Date((clock += 1000)).toISOString();
 
@@ -171,7 +171,8 @@ export function createMock({ helpers, households, seedPassword, appUrl }) {
     const mt = T.matches.find(m => m.id === mid);
     if (!mt || (me !== mt.family_id && me !== mt.helper_id)) return 'denied';
     if (blockedBetween(mt.family_id, mt.helper_id)) return 'blocked';
-    if (!T.checks.some(c => c.user_id === me && (c.kind === 'id' || c.kind === 'household_id') && c.status === 'passed')) return 'needs_id';
+    // 0006: the gate is off while ID checks are paused (public.id_checks_required() = false)
+    if (flags.idChecksRequired && !T.checks.some(c => c.user_id === me && (c.kind === 'id' || c.kind === 'household_id') && c.status === 'passed')) return 'needs_id';
     if (me === mt.helper_id) return 'ok';
     if (chatUnlocked(me, mt.helper_id)) return 'ok';
     if (T.messages.filter(x => x.match_id === mid && x.sender_id === me && x.kind === 'text').length >= 1) return 'locked';

@@ -30,10 +30,11 @@ const APP = 'https://yayamatch.test/';
 const SEED_PW = 'sample-pass-123';
 const out = join(root, '.live-test');
 
-execFileSync(process.execPath, [join(root, 'scripts/build.mjs'), '--live', '--out', out], {
-  env: { ...process.env, YM_SUPABASE_URL: SUPA, YM_SUPABASE_KEY: 'sb_publishable_test_key', YM_SEED_PASSWORD: SEED_PW, YM_APP_URL: APP, YM_GOOGLE_CLIENT_ID: 'test-client.apps.googleusercontent.com' },
+const buildLive = idChecks => execFileSync(process.execPath, [join(root, 'scripts/build.mjs'), '--live', '--out', out], {
+  env: { ...process.env, YM_SUPABASE_URL: SUPA, YM_SUPABASE_KEY: 'sb_publishable_test_key', YM_SEED_PASSWORD: SEED_PW, YM_APP_URL: APP, YM_GOOGLE_CLIENT_ID: 'test-client.apps.googleusercontent.com', YM_ID_CHECKS: idChecks },
   stdio: ['ignore', 'ignore', 'inherit'],
 });
+buildLive('on');
 
 const load = async f => {
   const r = await build({ entryPoints: [f], bundle: true, write: false, format: 'esm', platform: 'neutral', logLevel: 'silent' });
@@ -572,6 +573,26 @@ await visible('plan-pass');
 await tid('plans-continue').click();
 check(await until(() => has('Payment cancelled')), 'cancelled checkout: toast');
 check(!page.url().includes('cancelled='), 'cancelled query removed');
+
+// ================= ID checks paused (the live default until Didit is connected) =================
+buildLive('paused');
+mock.flags.idChecksRequired = false;
+mock.flags.diditLive = false;
+mock.T.checks = mock.T.checks.filter(c => !(c.user_id === carla && c.kind === 'household_id'));
+await page.goto(APP + '#f-idcheck');
+await page.reload();
+check(await until(() => has('ID checks are coming soon')), 'paused: the ID check screen says it is coming');
+check((await tid('id-start').count()) === 0, 'paused: no pretend ID check to start');
+await shot('f-idcheck-paused');
+const pausedMatch = mock.T.matches.find(m => m.family_id === carla);
+check(!!pausedMatch, 'paused: carla has a match to chat in');
+if (pausedMatch) {
+  await page.goto(APP + '#f-chat-' + pausedMatch.helper_id);
+  check(await visible('composer'), 'paused: the chat composer shows without an ID check');
+  check((await tid('id-gate-start').count()) === 0, 'paused: no ID gate in the chat');
+  await shot('f-chat-paused');
+}
+check(!mock.T.checks.some(c => c.user_id === carla && c.status === 'passed' && (c.kind === 'household_id' || c.kind === 'id')), 'paused: no ID check was recorded');
 
 check(errors.length === 0, 'no page errors: ' + errors.slice(0, 3).join(' | '));
 console.log(`\n${pass} checks passed, ${fail} failed`);
