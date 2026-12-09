@@ -1,8 +1,9 @@
 // Live mode end to end, against an in-memory mock of the Supabase project (scripts/mock-supabase.mjs).
 //   node scripts/e2e-live.mjs [--width 390|360|1440|1280] [--height px] [--shots dir] [--full]
 // Builds the live app into .live-test/ (it never touches dist-live/), serves it as https://yayamatch.test/,
-// and answers https://qvczthltbdefwefpsncd.supabase.co/** with the mock. Realtime is refused, so chat must
-// work on polling alone.
+// runs our real login server (server/auth.mjs) at https://yayamatch.test/api/auth/** with stand-ins for Google's
+// keys, Facebook and Resend (scripts/auth-fakes.mjs), and answers https://qvczthltbdefwefpsncd.supabase.co/**
+// with the mock. Realtime is refused, so chat must work on polling alone.
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -11,6 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, extname } from 'node:path';
 import { build } from 'esbuild';
 import { createMock } from './mock-supabase.mjs';
+import { authFakes, GOOGLE_CLIENT } from './auth-fakes.mjs';
+import { createAuth } from '../server/auth.mjs';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -43,6 +46,9 @@ const load = async f => {
 const { HELPERS } = await load(join(root, 'src/data/helpers.ts'));
 const { HOUSEHOLDS } = await load(join(root, 'src/data/households.ts'));
 const mock = createMock({ helpers: HELPERS, households: HOUSEHOLDS, seedPassword: SEED_PW, appUrl: APP });
+mock.flags.issuer = APP + 'api/auth';
+const fakes = authFakes(mock);
+const authServer = createAuth({ env: fakes.env, fetch: fakes.fetch });
 
 let pass = 0, fail = 0;
 let page = null;
@@ -60,8 +66,12 @@ const CORS = {
 };
 
 // A stand-in for Google Identity Services: initialize() keeps the config, renderButton() draws a button that,
-// when clicked, hands back an unsigned "ID token" carrying our Client ID and the hashed nonce, as Google would.
+// when clicked, hands back an ID token carrying our Client ID and the hashed nonce, as Google would. The token is
+// signed with the test RSA key whose public half the login server gets as "Google's keys".
 const gis = { blocked: false, loads: 0 };
+const fb = { cancel: false };
+const authLog = [];
+const hop = to => `<!doctype html><script>location.replace(${JSON.stringify(to)})</script>`;
 const GIS_FAKE = `(function () {
   var cfg = null;
   var b64 = function (o) { return btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_'); };
@@ -72,8 +82,9 @@ const GIS_FAKE = `(function () {
       var btn = document.createElement('button');
       btn.type = 'button'; btn.setAttribute('data-testid', 'gis-button'); btn.textContent = 'Continue with Google';
       btn.onclick = function () {
-        var claims = { iss: 'https://accounts.google.com', aud: cfg.client_id, sub: 'g-123', email: 'gis.user@example.com', email_verified: true, nonce: cfg.nonce, exp: Math.floor(Date.now() / 1000) + 600 };
-        cfg.callback({ credential: b64({ alg: 'RS256', typ: 'JWT' }) + '.' + b64(claims) + '.sig', select_by: 'btn' });
+        var claims = { iss: 'https://accounts.google.com', aud: cfg.client_id, sub: 'g-123', email: 'gis.user@example.com', email_verified: true, name: 'Gis User', nonce: cfg.nonce, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 600 };
+        fetch('/__test/google-sign', { method: 'POST', body: JSON.stringify(claims) }).then(function (r) { return r.text(); })
+          .then(function (tok) { cfg.callback({ credential: tok, select_by: 'btn' }); });
       };
       el.appendChild(btn); window.__gisButton = o;
     },
@@ -86,8 +97,33 @@ const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
 await context.routeWebSocket(/\/realtime\//, ws => { ws.close(); }); // realtime is absent: polling must carry chat
 await context.route('**/*', async route => {
+  try { return await serve(route); } catch (e) { console.log('route error', route.request().url(), e); return route.abort(); }
+});
+async function serve(route) {
   const req = route.request();
   const url = req.url();
+  if (url.startsWith(APP + '__test/google-sign')) {
+    return route.fulfill({ status: 200, headers: { 'content-type': 'text/plain' }, body: fakes.google.sign(JSON.parse(req.postData())) });
+  }
+  if (url.startsWith(APP + 'api/auth')) {
+    const headers = Object.fromEntries(Object.entries(await req.allHeaders()).filter(([k]) => !k.startsWith(':')));
+    const r = await authServer.handle(new Request(url, { method: req.method(), headers, body: ['GET', 'HEAD'].includes(req.method()) ? undefined : req.postDataBuffer() }));
+    const out = { 'content-type': r.headers.get('content-type') ?? 'text/plain' };
+    if (r.headers.get('location')) out.location = r.headers.get('location');
+    const cookies = r.headers.getSetCookie();
+    if (cookies.length) out['set-cookie'] = cookies.join('\n');
+    authLog.push(`${req.method()} ${new URL(url).pathname} ${r.status}`);
+    // Playwright does not route the requests a redirect leads to, so a redirect becomes a page that moves on
+    // (with the same cookies), just as the browser would follow it.
+    if (r.status >= 300 && r.status < 400 && out.location) return route.fulfill({ status: 200, headers: { ...out, 'content-type': 'text/html' }, body: hop(out.location) });
+    return route.fulfill({ status: r.status, headers: out, body: Buffer.from(await r.arrayBuffer()) });
+  }
+  if (url.startsWith('https://www.facebook.com/')) {
+    // Facebook's dialog: the person agrees (or cancels), and Facebook sends them back to our callback
+    const u = new URL(url);
+    const to = fb.cancel ? `${u.searchParams.get('redirect_uri')}?error=access_denied&state=${u.searchParams.get('state')}` : fakes.facebookDialog(url);
+    return route.fulfill({ status: 200, headers: { 'content-type': 'text/html' }, body: hop(to) });
+  }
   if (url.startsWith(APP)) {
     const path = new URL(url).pathname.replace(/^\/+/, '') || 'index.html';
     const file = join(out, path);
@@ -110,7 +146,7 @@ await context.route('**/*', async route => {
     return route.fulfill({ status: 200, headers: { 'content-type': 'text/javascript' }, body: GIS_FAKE });
   }
   return route.abort();
-});
+}
 
 page = await context.newPage();
 const errors = [];
@@ -150,16 +186,15 @@ async function shot(name) {
   }
   if (shotsDir) await page.screenshot({ path: join(shotsDir, `${String(++n).padStart(2, '0')}-${name}.png`), fullPage });
 }
-async function codeSignIn(email) {
+async function emailSignIn(mode, email, password) {
   await page.goto(APP + '#welcome');
   await visible('signin-email');
   await tid('signin-email').click();
   await at('#auth-email');
+  await tid(`email-mode-${mode}`).click();
   await tid('email').fill(email);
-  await tid('email-send').click();
-  await at('#auth-code');
-  const code = mock.mail[email];
-  for (let i = 0; i < 6; i++) await tid(`otp-${i}`).fill(code[i]);
+  await tid('password').fill(password);
+  await tid('email-go').click();
 }
 async function signOut() {
   const side = await page.evaluate(() => JSON.parse(localStorage.getItem('yayamatch-live-v1') || '{}').live?.side);
@@ -174,7 +209,7 @@ const localState = () => page.evaluate(() => JSON.parse(localStorage.getItem('ya
 await page.goto(APP);
 await visible('signin');
 check(await until(async () => await tid('gis-button').isVisible()) && await tid('signin-email').isVisible(), "Google's own button and email sign-in");
-check(!(await page.locator('[data-testid=signin-google]').count()), 'no redirect button while Google\'s button works');
+check(!(await page.locator('[data-testid=signin-google]').count()), 'no redirect button for Google');
 {
   const c = await page.evaluate(() => ({ cfg: window.__gisCfg, btn: window.__gisButton }));
   check(c.cfg?.client_id === 'test-client.apps.googleusercontent.com', 'GIS gets the configured Client ID');
@@ -182,81 +217,104 @@ check(!(await page.locator('[data-testid=signin-google]').count()), 'no redirect
   check(c.cfg?.ux_mode === 'popup' && c.cfg?.auto_select === false, 'popup mode, no automatic sign-in');
   check(c.btn?.text === 'continue_with' && c.btn?.locale === 'en', 'official button: "Continue with Google", in the app language');
 }
-check(!(await page.locator('[data-testid=signin-facebook]').count()), 'Facebook hidden while it is switched off in Supabase');
+check(!(await page.locator('[data-testid=signin-facebook]').count()), 'Facebook hidden until its Meta app is set up on the login server');
 check(await tid('samples').isVisible(), 'staging: sample accounts listed');
 check(await has('Sample account'), 'sample accounts are marked');
 check(!(await page.locator('[data-testid=path-family]').count()), 'no side choice before sign-in');
 check(!(await has('Mobile number')) && !(await has('Use demo code')), 'no phone sign-in in live mode');
 check(!(await has('Working demo')), 'no demo badge in live mode');
+check(!authLog.some(l => /refresh/.test(l)), 'no session check on a first visit');
 await shot('welcome');
 
-// a sign-in error coming back from Supabase (?error=) -> friendly toast, clean URL
-await page.goto(APP + '?error=validation_failed&error_description=Unsupported+provider%3A+provider+is+not+enabled');
-check(await until(() => has('not turned on yet')), 'provider error on return: friendly toast');
-check(!page.url().includes('error='), 'error query removed from the URL');
+// a sign-in error coming back from the login server (?auth_error=) -> friendly toast, clean URL
+await page.goto(APP + '?auth_error=facebook_cancelled#welcome');
+check(await until(() => has('was cancelled')), 'cancelled at Facebook: friendly toast');
+check(!page.url().includes('auth_error='), 'error query removed from the URL');
 await visible('signin');
 
-// switched on in Supabase -> the button appears with no redeploy, and works
-mock.flags.providers.facebook = true;
+// Facebook set up on the login server -> the button appears with no redeploy; the code flow signs in
+fakes.env.FACEBOOK_APP_ID = '1234567890';
+fakes.env.FACEBOOK_APP_SECRET = 'fb-secret';
 await page.goto(APP); await page.reload();
-check(await until(async () => await tid('signin-facebook').isVisible()), 'Facebook appears once switched on');
+check(await until(async () => await tid('signin-facebook').isVisible()), 'Facebook appears once set up');
 await tid('signin-facebook').click();
 check(await visible('side-picker'), 'Facebook sign-in returns signed in');
-check(await has('oauth.facebook@example.com'), 'signed in as the Facebook email');
+check(await has('fe.fb@example.com'), 'signed in as the Facebook email');
+check(!page.url().includes('signin=') && !page.url().includes('code='), 'clean URL after Facebook');
+check(fakes.fb.calls.some(p => p.endsWith('/me')), 'the login server read the Facebook profile');
+check(!(await page.evaluate(() => JSON.stringify(localStorage))).includes('fbtok'), "Facebook's token never reaches the browser");
+check((await context.cookies(APP + 'api/auth')).some(c => c.name === 'ym_session' && c.httpOnly && c.secure && c.sameSite === 'Lax'), 'session cookie: HttpOnly, Secure, SameSite=Lax');
 await tid('signout').click();
 await visible('signin');
+await page.goto(APP); await page.reload();
+check(await visible('signin') && !(await page.locator('[data-testid=side-picker]').count()), 'signed out for good: the session ended on the server');
+// cancelled at Facebook
+fb.cancel = true;
+await tid('signin-facebook').click();
+check(await until(() => has('was cancelled')), 'cancelled at Facebook: back in the app with a message');
+fb.cancel = false;
+await visible('signin');
 
-// switched off again while the page is open -> the click is refused with a toast, never the JSON error page
-mock.flags.providers.facebook = false;
+// Facebook switched off while the page is open -> the click is refused with a toast
+fakes.env.FACEBOOK_APP_SECRET = '';
 await tid('signin-facebook').click();
 check(await until(() => has('not turned on yet')), 'stale button: friendly toast instead of leaving the app');
-check(!page.url().includes('supabase.co'), 'stayed in the app');
+check(!page.url().includes('facebook.com'), 'stayed in the app');
 await page.goto(APP); await page.reload();
 check(!(await page.locator('[data-testid=signin-facebook]').count()), 'Facebook hidden again after reload');
 
-// Google (GIS): Supabase rejects the token's audience (Client ID mismatch) -> friendly message, fresh button
-mock.flags.googleClientId = 'someone-else.apps.googleusercontent.com';
+// Google: the login server expects another Client ID -> friendly message, fresh button
+fakes.env.GOOGLE_CLIENT_ID = 'someone-else.apps.googleusercontent.com';
 {
+  await until(async () => await tid('gis-button').isVisible());
   const firstNonce = await page.evaluate(() => window.__gisCfg.nonce);
   await tid('gis-button').click();
   check(await until(() => has('not set up correctly')), 'wrong Client ID: friendly message');
   check(await until(async () => (await page.evaluate(() => window.__gisCfg.nonce)) !== firstNonce), 'button set up again with a new nonce');
   check(await tid('signin').isVisible(), 'still on sign-in after a failed Google attempt');
 }
-mock.flags.googleClientId = 'test-client.apps.googleusercontent.com';
+fakes.env.GOOGLE_CLIENT_ID = GOOGLE_CLIENT;
 
-// Google (GIS): token + raw nonce -> Supabase session, then the side picker
+// Google: signed ID token + raw nonce -> the login server checks it with Google's keys -> signed in
 mock.calls.length = 0;
 await tid('gis-button').click();
 check(await visible('side-picker'), 'Google sign-in signs in, then asks for a side');
-check(mock.calls.includes('auth:id_token'), 'ID token exchanged with Supabase (nonce checked)');
+check(mock.calls.includes('rpc:login_social'), 'the login server linked the Google account');
 check(await has('gis.user@example.com'), 'signed in as the Google email');
 check(!page.url().includes('supabase.co'), 'never left the app');
 await shot('side-picker');
 await tid('signout').click();
 check(await visible('signin'), 'sign out from the side picker');
 check((await page.evaluate(() => window.__gisSignedOut ?? 0)) >= 1, 'sign-out tells GIS not to sign back in automatically');
+// a reload keeps the session (access token in storage, session cookie for later)
+await until(async () => await tid('gis-button').isVisible());
+await tid('gis-button').click();
+await visible('side-picker');
+await page.reload();
+check(await visible('side-picker'), 'still signed in after a reload');
+// the access token ran out while away: the session cookie gets a new one
+await page.evaluate(() => { const k = 'yayamatch-live-session'; const s = JSON.parse(localStorage.getItem(k)); s.expires_at = Math.floor(Date.now() / 1000) - 10; localStorage.setItem(k, JSON.stringify(s)); });
+authLog.length = 0;
+await page.reload();
+check(await visible('side-picker') && authLog.some(l => l.startsWith('POST /api/auth/refresh 200')), 'expired access token: renewed from the session cookie');
+await tid('signout').click();
+await visible('signin');
 
-// Google's script blocked (ad blocker, offline) -> redirect button through Supabase's Google page still works
+// Google's script blocked (ad blocker, offline) -> a short note; email still works
 gis.blocked = true;
 await page.goto(APP); await page.reload();
-check(await until(async () => await tid('signin-google').isVisible(), 12000), 'fallback redirect button when Google\'s script is blocked');
-await tid('signin-google').click();
-check(await visible('side-picker'), 'redirect fallback signs in, then asks for a side');
-check(!page.url().includes('access_token'), 'token hash removed from the URL');
-check(await has('oauth.google@example.com'), 'signed in as the OAuth email');
-await tid('signout').click();
-check(await visible('signin'), 'sign out after the redirect fallback');
+check(await until(async () => await tid('signin-google-blocked').isVisible(), 12000), "a note when Google's script is blocked");
+check(await tid('signin-email').isVisible(), 'email sign-in still offered');
 gis.blocked = false;
 await page.goto(APP); await page.reload();
 check(await until(async () => await tid('gis-button').isVisible()), "Google's button is back once the script loads");
 
-// Google switched off in Supabase -> no Google button at all
-mock.flags.providers.google = false;
+// Google not set up on the login server -> no Google button at all
+fakes.env.GOOGLE_CLIENT_ID = '';
 await page.goto(APP); await page.reload();
 await until(async () => await tid('signin-email').isVisible());
-check(!(await page.locator('[data-testid=signin-google-wrap], [data-testid=signin-google]').count()), 'no Google button while it is off in Supabase');
-mock.flags.providers.google = true;
+check(!(await page.locator('[data-testid=signin-google-wrap], [data-testid=signin-google]').count()), 'no Google button while it is not set up');
+fakes.env.GOOGLE_CLIENT_ID = GOOGLE_CLIENT;
 await page.goto(APP); await page.reload();
 await until(async () => await tid('gis-button').isVisible());
 
@@ -287,24 +345,35 @@ check(await at('#f-discover'), 'test account signs in with a password');
 check(!mock.calls.includes('rpc:reset_my_demo'), 'test account sign-in does not reset anything');
 await signOut();
 
-// ================= email code: a new family =================
+// ================= email + password: a new family =================
 await tid('signin-email').click();
 check(await at('#auth-email'), 'email screen');
+check((await tid('email-mode-up').getAttribute('aria-pressed')) === 'true', 'opens on Create account');
 await tid('email').fill('not-an-email');
-await tid('email-send').click();
+await tid('password').fill('longenough1');
+await tid('email-go').click();
 check(await has('valid email'), 'email validation');
-await shot('auth-email');
 await tid('email').fill('carla@example.com');
-await tid('email-send').click();
-check(await at('#auth-code'), 'code screen');
-check((await tid('code-body').innerText()).includes('carla@example.com'), 'code screen names the email');
-check(await has('sign-in link'), 'mentions the magic-link fallback');
-for (let i = 0; i < 6; i++) await tid(`otp-${i}`).fill('0');
-check(await until(() => has('does not match')), 'wrong code');
-await shot('auth-code');
-const code = mock.mail['carla@example.com'];
-for (let i = 0; i < 6; i++) await tid(`otp-${i}`).fill(code[i]);
-check(await visible('side-picker'), 'new account picks a side');
+await tid('password').fill('short');
+await tid('email-go').click();
+check(await has('Use at least 8 characters'), 'password length');
+await shot('auth-email');
+// an email that already has an account
+await tid('email').fill('santos.seed@example.com');
+await tid('password').fill('longenough1');
+await tid('email-go').click();
+check(await until(() => has('already an account')), 'sign-up with a taken email says so');
+check((await tid('email-mode-in').getAttribute('aria-pressed')) === 'true', '…and switches to Sign in');
+await shot('auth-email-signin');
+await tid('email-mode-up').click();
+await tid('email').fill('carla@example.com');
+await tid('password').fill('carla-pass-1');
+await tid('password-show').click();
+check((await tid('password').getAttribute('type')) === 'text', 'show password');
+const mailsBefore = fakes.emails.length;
+await tid('email-go').click();
+check(await visible('side-picker'), 'new account: signed in at once, then picks a side');
+check(fakes.emails.length === mailsBefore, 'no confirmation email');
 const carla = uidOf('carla@example.com');
 await tid('path-family').click();
 check(await at('#f-needs'), 'family side -> onboarding');
@@ -436,7 +505,7 @@ check(await until(async () => (await hash()) !== '#admin'), 'non-admins cannot o
 await signOut();
 
 // ================= email code: a new yaya =================
-await codeSignIn('ana@example.com');
+await emailSignIn('up', 'ana@example.com', 'ana-pass-123');
 check(await visible('side-picker'), 'yaya: side picker');
 const ana = uidOf('ana@example.com');
 await tid('path-yaya').click();
@@ -513,7 +582,7 @@ await shot('y-me');
 await signOut();
 
 // ================= admin console =================
-await codeSignIn('admin@yayamatch.test');
+await emailSignIn('in', 'admin@yayamatch.test', 'admin-pass-123');
 check(await at('#f-discover'), 'admin signs in');
 await page.goto(APP + '#admin');
 check(await visible('admin'), 'admin console opens for role admin');
@@ -547,8 +616,39 @@ check(await until(() => has('29 of 29')), 'samples back on');
 mock.T.families.find(f => f.id === carla).visible = true;
 await signOut();
 
+// ================= forgot password =================
+await emailSignIn('in', 'carla@example.com', 'wrong-pass-1');
+check(await until(() => has('Wrong email or password')), 'sign-in: wrong password');
+await tid('forgot-open').click();
+check(await at('#auth-forgot'), 'forgot-password screen');
+check((await tid('forgot-email').inputValue()) === 'carla@example.com', 'the email comes along');
+await shot('auth-forgot');
+{
+  const before = fakes.emails.length;
+  await tid('forgot-send').click();
+  check(await visible('forgot-sent'), 'reset link sent');
+  const mail = fakes.emails[before];
+  check(mail?.to?.[0] === 'carla@example.com' && /Reset your YayaMatch password/.test(mail.subject), 'reset email to Carla');
+  const link = /href="([^"]+)"/.exec(mail.html)[1];
+  await page.goto(link);
+  check(await at('#auth-reset'), 'the link opens the reset screen');
+  check(!page.url().includes('reset='), 'reset token removed from the URL');
+  await shot('auth-reset');
+  await tid('reset-password').fill('carla-new-pass');
+  await tid('reset-go').click();
+  check(await at('#f-discover'), 'reset: signed in with the new password');
+  await signOut();
+  await page.goto(link);
+  await visible('reset-password');
+  await tid('reset-password').fill('another-pass-1');
+  await tid('reset-go').click();
+  check(await visible('reset-dead'), 'a used reset link says so');
+}
+await emailSignIn('in', 'carla@example.com', 'carla-pass-1');
+check(await until(() => has('Wrong email or password')), 'the old password no longer works');
+
 // ================= returns from Didit and PayMongo =================
-await codeSignIn('carla@example.com');
+await emailSignIn('in', 'carla@example.com', 'carla-new-pass');
 check(await at('#f-discover'), 'returning family');
 mock.T.checks = mock.T.checks.filter(c => !(c.user_id === carla && c.kind === 'household_id'));
 mock.flags.diditLive = true;
@@ -627,6 +727,8 @@ check(mock.calls.includes('fn:delete-account'), 'delete: the server function ran
 check(!mock.users.has('carla@example.com') && !mock.T.families.some(f => f.id === carla) && !mock.T.profiles.some(p => p.id === carla), 'delete: the account and its card are gone');
 check(!mock.T.matches.some(m => m.family_id === carla) && !mock.T.purchases.some(p => p.user_id === carla), 'delete: matches and purchases are gone');
 check(await has('deleted') || (await page.evaluate(() => document.body.innerText)).includes('deleted'), 'delete: says the account is deleted');
+await emailSignIn('in', 'carla@example.com', 'carla-new-pass');
+check(await until(() => has('Wrong email or password')), 'delete: the account can no longer sign in');
 
 check(errors.length === 0, 'no page errors: ' + errors.slice(0, 3).join(' | '));
 console.log(`\n${pass} checks passed, ${fail} failed`);

@@ -4,7 +4,7 @@ import { getState, setState, resetState, toast, getUi, setUi, today, defaultLive
 import type { AppState, Helper, Household, Purchase, FamilyState, Side } from '../types';
 import { translate } from '../i18n';
 import { nav } from '../router';
-import { db, auth, getSession, setSession, sessionFrom, onSession, inList, isMissing, ApiError, type Session } from './client';
+import { db, auth, getSession, setSession, refresh, onSession, inList, isMissing, ApiError, type Session } from './client';
 import { subscribeMessages, closeRealtime, updateRealtimeToken } from './realtime';
 import { BOOT } from './boot';
 import * as M from './map';
@@ -53,23 +53,20 @@ export async function startLive(): Promise<void> {
   if (started) return;
   started = true;
   onSession(s => { if (s) updateRealtimeToken(s.access_token); });
-  if (BOOT.tokens) {
-    const s = sessionFrom(BOOT.tokens);
-    setSession(s);
-    try { const user = await auth.getUser(); setSession({ ...s, user }); } catch { /* keep the id from the token */ }
-  }
   if (BOOT.authError) {
     const e = BOOT.authError.toLowerCase();
-    window.setTimeout(() => toast(tr(/provider|not enabled|unsupported|disabled/.test(e) ? 'live.err.providerOff' : /expired|invalid/.test(e) ? 'live.err.linkExpired' : 'live.err.signin'), { ms: 6000 }), 300);
+    const key = /cancel/.test(e) ? 'live.err.facebookCancelled' : /off|provider|not enabled|unsupported|disabled/.test(e) ? 'live.err.providerOff'
+      : /facebook/.test(e) ? 'live.err.facebookFailed' : /expired|invalid/.test(e) ? 'live.err.linkExpired' : 'live.err.signin';
+    window.setTimeout(() => toast(tr(key), { ms: 6000 }), 300);
   }
+  // Back from Facebook (the session cookie is new), or a session whose access token ran out while away.
+  if (BOOT.signedIn) await refresh(true);
   const s = getSession();
   if (!s) { markSignedOut(); return; }
-  try {
-    const user = await auth.getUser();
-    setSession({ ...s, user });
-  } catch (e) {
-    if (e instanceof ApiError && (e.status === 401 || e.status === 403)) { setSession(null); markSignedOut(); return; }
-    // offline: keep the saved data and try again on the next poll
+  if (s.expires_at * 1000 < Date.now() + 60_000) {
+    await refresh();
+    // offline: keep the saved data and try again on the next poll; a gone session signs out
+    if (!getSession()) { markSignedOut(); return; }
   }
   await afterSignIn();
 }

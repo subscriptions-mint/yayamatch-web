@@ -186,10 +186,10 @@ export function Field({ label, value, onChange, prefix, icon, hint, error, input
   );
 }
 
-export function Segmented<V extends string>({ options, value, onChange, label }: { options: { v: V; label: string }[]; value: V; onChange: (v: V) => void; label: string }) {
+export function Segmented<V extends string>({ options, value, onChange, label, testId }: { options: { v: V; label: string }[]; value: V; onChange: (v: V) => void; label: string; testId?: string }) {
   return (
     <div className="seg" role="group" aria-label={label}>
-      {options.map(o => <button key={o.v} type="button" className={o.v === value ? 'is-on' : ''} aria-pressed={o.v === value ? 'true' : 'false'} onClick={() => onChange(o.v)}>{o.label}</button>)}
+      {options.map(o => <button key={o.v} type="button" className={o.v === value ? 'is-on' : ''} aria-pressed={o.v === value ? 'true' : 'false'} onClick={() => onChange(o.v)} data-testid={testId ? `${testId}-${o.v}` : undefined}>{o.label}</button>)}
     </div>
   );
 }

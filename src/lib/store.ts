@@ -122,7 +122,8 @@ interface UiState {
   activeChat: string | null;
   plansCtx: { kind: 'chat' | 'limit' | 'filters' | 'likes' | 'chats' | 'report' | 'generic'; target?: string; returnTo: string } | null;
   idReturn: string | null; // where the ID check sends you when it is done (e.g. back to a chat)
-  authEmail: string; // live: the email the sign-in code went to
+  authEmail: string; // live: the email typed on the email sign-in screens
+  authMode?: 'up' | 'in'; // live: create an account or sign in
   busy: boolean; // live: a request the screen is waiting for
 }
 let ui: UiState = { toasts: [], checkout: null, editing: false, activeChat: null, plansCtx: null, idReturn: null, authEmail: '', busy: false };

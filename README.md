@@ -31,6 +31,7 @@ open dist/index.html # works from file:// too; no server needed
 | `npm test` | Playwright walk through both journeys (110 checks on a phone). Options: `--width 360`, `--width 1440` or `--width 1280` (desktop layout), `--shots <dir>` to save screenshots, `--full` for full-page shots |
 | `npm run test:desktop` | The same walk at 1440×900 on the desktop layout, plus desktop-only states (modals, OTP, selfie, chat list) |
 | `npm run test:live` | The live build against an in-memory mock of the Supabase project (`scripts/e2e-live.mjs`). Same `--width`, `--height`, `--shots` options |
+| `npm run test:auth` | The login server on its own (`scripts/auth-test.mjs`): sign-up, sign-in, lockout, sessions, Google tokens, Facebook's code flow and deletion callback, reset links, and that forged tokens are refused |
 
 **Demo shortcuts**
 - Any PH mobile number that starts with 9 (10 digits) works. The code is always `123456`; there's a "Use demo code" button.
@@ -162,8 +163,8 @@ The live build runs the same screens on the Supabase project in `backend-spec.md
 | `YM_SUPABASE_URL` | yes | `supabaseUrl` | `https://qvczthltbdefwefpsncd.supabase.co` |
 | `YM_SUPABASE_KEY` | yes | `supabaseKey` | The publishable key (or the legacy anon key). Never the service-role key |
 | `YM_SEED_PASSWORD` | staging only | `seedPassword` | Shows "Try a sample account" on Welcome (Kristine and the Santos family). Leave it out of production builds |
-| `YM_APP_URL` | recommended | `appUrl` | The site's own URL, e.g. `https://yayamatch.vercel.app/`. Used as the return address for Google/Facebook sign-in, the email link, Didit and PayMongo. Defaults to the page's own address |
-| `YM_GOOGLE_CLIENT_ID` | for Google's button | `googleClientId` | The Google OAuth **Client ID** (`…apps.googleusercontent.com`). Public by design; can also go in `live.config.json` as `googleClientId`. Never the Client Secret (that goes only into Supabase). Without it, Google sign-in uses the redirect button |
+| `YM_APP_URL` | recommended | `appUrl` | The site's own URL, e.g. `https://yayamatch.vercel.app/`. Used as the return address for Didit and PayMongo. Defaults to the page's own address |
+| `YM_GOOGLE_CLIENT_ID` | for Google's button | `googleClientId` | The Google OAuth **Client ID** (`…apps.googleusercontent.com`). Public by design; can also go in `live.config.json` as `googleClientId`. The login server reads the same variable to check the audience of Google's ID tokens. Without it, there is no Google button |
 
 ```bash
 YM_SUPABASE_URL=https://qvczthltbdefwefpsncd.supabase.co \
@@ -176,29 +177,41 @@ node scripts/build.mjs --live
 ### How it works
 
 - `src/lib/config.ts` reads the config; `LIVE` is false in the demo build.
-- `src/lib/live/` is a small fetch client with no dependencies: `client.ts` (Auth, PostgREST, RPC, edge functions, Storage; session in `localStorage` under `yayamatch-live-session`, refreshed about 60 s before expiry), `realtime.ts` (a minimal Phoenix client for new messages in the open chat), `sync.ts` (loads the signed-in user's data into the store, then polls every 4 s for the open chat and every 20 s for the inbox, so chat works even if the socket is blocked), `map.ts` (database rows ↔ the app's `Helper`, `Household` and `Chat` types), `actions.ts` (the live version of each action), `admin.ts` (the admin console) and `boot.ts` (reads `#access_token=…`, `?error=…`, `?didit=1…`, `?paid=…` and `?cancelled=…` before the hash router starts, then cleans the URL).
+- `src/lib/live/` is a small fetch client with no dependencies: `client.ts` (our login server at `/api/auth`, PostgREST, RPC, edge functions, Storage; the access token in `localStorage` under `yayamatch-live-session`, renewed from the session cookie about 60 s before expiry), `realtime.ts` (a minimal Phoenix client for new messages in the open chat), `sync.ts` (loads the signed-in user's data into the store, then polls every 4 s for the open chat and every 20 s for the inbox, so chat works even if the socket is blocked), `map.ts` (database rows ↔ the app's `Helper`, `Household` and `Chat` types), `actions.ts` (the live version of each action), `admin.ts` (the admin console) and `boot.ts` (reads `?signin=…`, `?auth_error=…`, `?reset=…`, `?didit=1…`, `?paid=…` and `?cancelled=…` before the hash router starts, then cleans the URL).
 - The live store is saved under `yayamatch-live-v1` (never the demo's key) and is only a cache: the server is the truth. There are no timers pretending to be the other side: sample profiles reply on the server.
 - Sample profiles (`rpc/sample_ids`) carry a "Sample profile" tag on cards, profile pages and chats.
 
-### Sign-in
+### Sign-in (our own login server)
 
-- Welcome shows **Continue with Facebook**, **Continue with Google** and **Use email instead**. There is no phone or SMS sign-in in live mode. Facebook and Google show only once that provider is on in Supabase (read from the public `/auth/v1/settings`), so switching one on needs no redeploy.
-- **Google** (`src/lib/live/google.ts`): with `YM_GOOGLE_CLIENT_ID` set, the screen shows Google's official button from Google Identity Services (`accounts.google.com/gsi/client`, popup mode, FedCM-ready, no automatic sign-in). Each attempt gets a fresh nonce: its SHA-256 goes to Google, the raw value to Supabase. Google's ID token goes to `POST /auth/v1/token?grant_type=id_token`, where Supabase Auth verifies the signature, issuer, audience (our Client ID), expiry and nonce, then creates or signs in the user. If Google's script is blocked, the redirect button (`/auth/v1/authorize?provider=google`) takes over. Sign-out calls `google.accounts.id.disableAutoSelect()`. Errors map to plain messages: provider off, wrong Client ID ("not set up correctly"), nonce/expired ("did not finish, try again"), no connection, too many tries.
-- **Facebook** uses the redirect flow through Supabase (`/auth/v1/authorize?provider=facebook`).
-- Email: `POST /auth/v1/otp` sends a 6-digit code; the code screen reuses the demo's code boxes, with a resend timer. Until the email template is changed, the email holds a link instead: opening it on the same device signs in too.
+Supabase Auth signs no one in. `api/auth.js` (a Vercel function, code in `server/auth.mjs`, no dependencies) does it:
+
+- **Email + password** (`POST /api/auth/signup`, `/login`): no confirmation email, the account works at once. Passwords are bcrypt-hashed in the database (pgcrypto); 10 wrong tries lock an account for 15 minutes; sign-ups and sign-ins are rate-limited per address. **Forgot password?** emails a one-hour, single-use link through Resend (`/forgot`, `/reset`); setting a new password ends the other sessions.
+- **Google** (`src/lib/live/google.ts` + `POST /api/auth/google`): Google's official button (GIS, popup, FedCM-ready, no automatic sign-in) hands back an ID token; the server checks its signature against Google's published keys, the issuer, the audience (our Client ID), the expiry and the nonce. No Google secret is needed. If Google's script is blocked, a short note says so.
+- **Facebook** (`GET /api/auth/facebook` → Facebook → `/api/auth/facebook/callback`): the code flow with our own Meta app (state in a cookie, the code swapped with the App Secret on the server, the profile read with `appsecret_proof`). `POST /api/auth/facebook/deletion` is Meta's data-deletion callback.
+- **Sessions:** a random 60-day cookie (`ym_session`, HttpOnly, Secure, SameSite=Lax, only sent to `/api/auth`); only its SHA-256 is stored. The app holds a 1-hour **access token** (ES256 JWT, `sub` = account id, `role` = `authenticated`) and renews it with `POST /api/auth/refresh`. Supabase accepts it because the issuer is added under **Third-Party Auth → Custom OIDC**; it reads our keys from `/api/auth/.well-known/openid-configuration` → `/api/auth/jwks`. So `auth.uid()`, every RLS policy, Storage and Realtime work as before.
+- **Database** (migration `0008_own_login.sql`): accounts, Google/Facebook links, sessions, reset links and the signing key live in the `login` schema, which the API does not expose; the server reaches them only through `login_*` functions that only the service role may call. The signing key is made by the server on first use; nobody handles the private half. Edge functions find the caller with `rpc/whoami`.
+- An email + password sign-up does not prove the email. If someone later signs in with Google or Facebook using that email, they own it: the account is theirs, the old password stops working and old sessions end.
 - After the first sign-in the person picks a side once (the path cards), then onboards. The card is saved at the end of onboarding, then `rpc/finish_onboarding`. Later edits save themselves.
 - Staging: with `YM_SEED_PASSWORD` set, "Try a sample account" signs in as `kristine.seed@example.com` or `santos.seed@example.com` and calls `rpc/reset_my_demo` first, so each tester starts clean.
+
+Login server settings (Vercel → yayamatch-web → Environment Variables):
+
+| Env var | Secret | What it is |
+|---|---|---|
+| `SUPABASE_SECRET_KEY` | yes | Supabase → Project Settings → API Keys → a **secret** key (`sb_secret_…`), or the legacy `service_role` key |
+| `FACEBOOK_APP_ID` | no | The Meta app's App ID |
+| `FACEBOOK_APP_SECRET` | yes | The Meta app's App Secret |
+| `RESEND_API_KEY` | yes | For the reset emails (sent from `noreply@yayamatch.com`; `AUTH_EMAIL_FROM` to change) |
+| `YM_GOOGLE_CLIENT_ID` | no | Already set for the build; the server checks Google's audience against it |
+| `AUTH_ISSUER` | no | Defaults to `https://yayamatch-web-opal.vercel.app/api/auth`. Change it only together with the Supabase setting |
 
 ### Owner's dashboard steps
 
 1. **Migrations:** apply `0001_core.sql`, `0002_samples.sql`, then review and apply `0003_live_app.sql` (likes count for families without a pass, dated admin ID reviews, matched people keep seeing each other's card after a hire).
-2. **Auth → URL Configuration:** Site URL = the live site. Add it (and any preview URLs) under Redirect URLs.
-3. **Auth → Email templates → Magic Link:** replace the link with the code, e.g. `<p>Your YayaMatch code: <b>{{ .Token }}</b></p>`. Keep the OTP length at 6.
-4. **Auth → Sign In / Providers:**
-   - **Google:** in Google Cloud (Google Auth Platform), set up Branding and Audience (External, In production) and the scopes `openid`, `userinfo.email`, `userinfo.profile`. Create a **Web application** client with **Authorized JavaScript origins** = every origin that shows the sign-in screen (e.g. `https://yayamatch-web-opal.vercel.app`; add `http://localhost:<port>` only while developing) and **Authorized redirect URIs** = `https://qvczthltbdefwefpsncd.supabase.co/auth/v1/callback`. In Supabase, switch Google on and paste the Client ID (under Client IDs) and the Client Secret; leave "Skip nonce check" off. Then set `YM_GOOGLE_CLIENT_ID` in Vercel and redeploy.
-   - **Facebook:** a Meta app with Facebook Login, the same redirect URI; paste the App ID and App Secret into Supabase. The public can only use it once the Meta app is Live (needs a privacy policy URL).
-   - Until a provider is on, its button stays hidden.
-5. **Leave Phone/SMS sign-in off.**
+2. **Sign-in:** apply `0008_own_login.sql`; set the login server's variables in Vercel (table above); deploy; then **Authentication → Sign In / Providers → Third-Party Auth → Add provider → Custom OIDC** with the issuer `https://yayamatch-web-opal.vercel.app/api/auth`.
+3. **Google:** in Google Cloud (Google Auth Platform), Audience = External, **In production**, scopes `openid`, `userinfo.email`, `userinfo.profile`. The **Web application** client needs **Authorized JavaScript origins** = every origin that shows the sign-in screen (e.g. `https://yayamatch-web-opal.vercel.app`). No redirect URI and no Client Secret are used.
+4. **Facebook:** a Meta app with the "Authenticate and request data from users with Facebook Login" use case and the `email` permission; Valid OAuth Redirect URI `https://yayamatch-web-opal.vercel.app/api/auth/facebook/callback`; Data Deletion callback `https://yayamatch-web-opal.vercel.app/api/auth/facebook/deletion`. Everyone else can use it once the app is Live (it needs a privacy policy URL). Until `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET` are set, the button stays hidden.
+5. **Supabase Auth:** not used. Turn off its sign-ups and providers once everyone is on the new sign-in.
 6. **Admins:** `update public.profiles set role = 'admin' where email = '<you>';` then open `#admin` (also linked from Account / Ako).
 7. **Edge function secrets** (switch each vendor from test mode to live): `APP_URL`; Didit: `DIDIT_API_KEY`, `DIDIT_WORKFLOW_ID`, `DIDIT_WEBHOOK_SECRET` (webhook URL `…/functions/v1/didit-webhook`); PayMongo: `PAYMONGO_SECRET_KEY`, `PAYMONGO_WEBHOOK_SECRET` (webhook URL `…/functions/v1/paymongo-webhook`, event `checkout_session.payment.paid`); biodata reading: `ANTHROPIC_API_KEY`.
 8. **Before launch:** Admin console → Sample profiles → switch off (`rpc/set_samples_visible`), and build without `YM_SEED_PASSWORD`.
@@ -220,7 +233,7 @@ Each edge function answers `mode: 'test'` until its vendor keys are set (and alw
 
 ### Tests
 
-`npm run test:live` (or `node scripts/e2e-live.mjs --width 1440`) builds into `.live-test/`, serves it as `https://yayamatch.test/` and answers `https://qvczthltbdefwefpsncd.supabase.co/**` with `scripts/mock-supabase.mjs`, an in-memory version of the tables, the RLS rules that matter, the RPCs and the edge functions. Realtime is refused on purpose, so chat must work on polling. It walks: sign-in with a provider that is off, Google, a sample account, an email code; family onboarding; like → match; the household ID check; a message and the sample's auto-reply; a message that only arrives by polling; test-mode checkout → pass → likes visible; plan a call; mark hired and the checklist; report and block; the whole yaya journey with a biodata photo, a photo upload, the ID check, share-number and confirm-hired; the admin console; and the Didit and PayMongo returns.
+`npm run test:live` (or `node scripts/e2e-live.mjs --width 1440`) builds into `.live-test/`, serves it as `https://yayamatch.test/` and answers `https://qvczthltbdefwefpsncd.supabase.co/**` with `scripts/mock-supabase.mjs`, an in-memory version of the tables, the RLS rules that matter, the RPCs and the edge functions. Realtime is refused on purpose, so chat must work on polling. It runs the real login server (`server/auth.mjs`) at `https://yayamatch.test/api/auth/**`, with stand-ins for Google's keys, Facebook and Resend (`scripts/auth-fakes.mjs`). It walks: Facebook (off, on, cancelled), Google (wrong Client ID, signed in, blocked script), a sample account, email + password sign-up, sign-in and a password reset; family onboarding; like → match; the household ID check; a message and the sample's auto-reply; a message that only arrives by polling; test-mode checkout → pass → likes visible; plan a call; mark hired and the checklist; report and block; the whole yaya journey with a biodata photo, a photo upload, the ID check, share-number and confirm-hired; the admin console; and the Didit and PayMongo returns.
 
 ## Hosting
 

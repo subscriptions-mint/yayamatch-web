@@ -3,12 +3,13 @@ import type { ReactNode } from 'react';
 import { useT, monthLabel, pesoRange } from '../../lib/i18n';
 import { useStore, getState, toast, getUi, setUi } from '../../lib/store';
 import { nav } from '../../lib/router';
-import { Screen, Icon, LangToggle, Sheet, Button, TopBar, Note, Footer, Tag, Field, Avatar, asset } from '../../components/ui';
+import { Screen, Icon, LangToggle, Sheet, Button, TopBar, Note, Footer, Tag, Field, Avatar, Segmented, asset } from '../../components/ui';
 import { HouseholdAvatar } from '../../components/domain';
 import { helperName } from '../../lib/match';
 import { HELPERS } from '../../data/helpers';
 import { HOUSEHOLDS } from '../../data/households';
-import { enterSide, verifyPhone, chooseSide, sendSignInCode, verifySignInCode, signInSample, signInTestAccount, signInWith, socialProviders, signInWithGoogle, logout, settle } from '../../lib/actions';
+import { enterSide, verifyPhone, chooseSide, emailSignIn, forgotPassword, resetPassword, signInSample, signInTestAccount, signInWith, socialProviders, signInWithGoogle, logout, settle } from '../../lib/actions';
+import { BOOT } from '../../lib/live/boot';
 import { googleClientId, loadGis, renderGoogleButton } from '../../lib/live/google';
 import { DEMO_OTP } from '../../data/constants';
 import { LIVE, SEEDS_ON } from '../../lib/config';
@@ -287,19 +288,11 @@ export function NotFound() {
 export function isValidPhone(p: string) { return /^9\d{9}$/.test(p); }
 
 // =====================================================================
-// Live sign-in (Supabase Auth): Facebook, Google, or an email code. No SMS, no phone codes.
+// Live sign-in (our own login server, /api/auth): Facebook, Google, or email + password. No SMS, no phone codes.
 // =====================================================================
 
 const FbMark = () => (
   <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#fff" /><path fill="#1877F2" d="M13.4 21.9v-7.1h2.4l.4-2.8h-2.8v-1.8c0-.8.2-1.4 1.4-1.4h1.5V6.3c-.3 0-1.1-.1-2.1-.1-2.1 0-3.6 1.3-3.6 3.7V12H8.2v2.8h2.4v7.1z" /></svg>
-);
-const GoogleMark = () => (
-  <svg width="22" height="22" viewBox="0 0 48 48" aria-hidden="true">
-    <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
-    <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
-    <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
-    <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
-  </svg>
 );
 
 const SAMPLE_LOGINS = [
@@ -352,8 +345,8 @@ function TestAccountSignIn({ disabled }: { disabled: boolean }) {
 }
 
 /**
- * Google's official "Sign in with Google" button (Google Identity Services). If Google's script can't load
- * (blocked, offline), it falls back to the redirect button, which goes through Supabase's Google page instead.
+ * Google's official "Sign in with Google" button (Google Identity Services). Its ID token goes to our login server,
+ * which checks it with Google's keys. If Google's script can't load (blocked, offline), a short note says so.
  */
 function GoogleSignIn() {
   const t = useT();
@@ -387,7 +380,7 @@ function GoogleSignIn() {
   }, [lang, round]);
   return (
     <div className="gsi" data-testid="signin-google-wrap" data-mode={mode}>
-      {mode === 'fallback' && <button type="button" className="sbtn sbtn--google" onClick={() => void signInWith('google')} data-testid="signin-google"><GoogleMark />{t('live.signin.google')}</button>}
+      {mode === 'fallback' && <p className="signin__fine" data-testid="signin-google-blocked">{t('live.signin.googleBlocked')}</p>}
       <div ref={box} className="gsi__btn" data-testid="signin-google-gis" aria-busy={busy} hidden={mode === 'fallback'} />
       {busy && <p className="signin__fine" role="status" data-testid="signin-google-busy">{t('live.signin.working')}</p>}
     </div>
@@ -396,7 +389,7 @@ function GoogleSignIn() {
 
 function SignInOptions() {
   const t = useT();
-  // Facebook and Google show only once they are switched on in Supabase (no redeploy needed then).
+  // Facebook and Google show only once the login server has them set up (no redeploy needed then).
   // undefined = still checking (hidden); null = couldn't check (shown; the click checks again).
   const [on, setOn] = useState<Record<string, boolean> | null | undefined>(undefined);
   useEffect(() => {
@@ -409,9 +402,7 @@ function SignInOptions() {
     <div className="signin" id="signin" data-testid="signin">
       <div className="signin__title">{t('live.signin.title')}</div>
       {show('facebook') && <button type="button" className="sbtn sbtn--fb" onClick={() => void signInWith('facebook')} data-testid="signin-facebook"><FbMark />{t('live.signin.facebook')}</button>}
-      {show('google') && (googleClientId()
-        ? <GoogleSignIn />
-        : <button type="button" className="sbtn sbtn--google" onClick={() => void signInWith('google')} data-testid="signin-google"><GoogleMark />{t('live.signin.google')}</button>)}
+      {show('google') && googleClientId() && <GoogleSignIn />}
       <button type="button" className="sbtn sbtn--email" onClick={() => nav('auth-email')} data-testid="signin-email"><Icon name="mail" size={20} />{t('live.signin.email')}</button>
       <p className="signin__fine">{t('live.signin.fine')}</p>
       {SEEDS_ON && <SampleAccounts />}
@@ -487,35 +478,72 @@ function LiveWelcome() {
 
 const EMAIL_KEY = 'ym-auth-email';
 const savedEmail = () => { try { return getUi().authEmail || sessionStorage.getItem(EMAIL_KEY) || ''; } catch { return getUi().authEmail; } };
+const keepEmail = (e: string) => { setUi({ authEmail: e }); try { sessionStorage.setItem(EMAIL_KEY, e); } catch { /* ignore */ } };
+const validEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+const providerName = (p?: string[]) => (p?.includes('google') ? 'Google' : p?.includes('facebook') ? 'Facebook' : null);
 
+/** Email + password: create an account (signed in at once, no confirmation email) or sign in. */
 export function AuthEmail() {
   const t = useT();
+  const [mode, setMode] = useState<'up' | 'in'>(() => (getUi().authMode === 'in' ? 'in' : 'up'));
   const [email, setEmail] = useState(savedEmail);
-  const [err, setErr] = useState<string | null>(null);
+  const [pw, setPw] = useState('');
+  const [show, setShow] = useState(false);
+  const [emailErr, setEmailErr] = useState<string | null>(null);
+  const [pwErr, setPwErr] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const switchMode = (m: 'up' | 'in') => { setMode(m); setUi({ authMode: m }); setPwErr(null); setNote(null); };
   const submit = () => {
+    if (busy) return;
     const e = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) { setErr(t('live.email.invalid')); return; }
+    setNote(null);
+    if (!validEmail(e)) { setEmailErr(t('live.email.invalid')); return; }
+    if (mode === 'up' && [...pw].length < 8) { setPwErr(t('live.email.weak')); return; }
+    if (!pw) { setPwErr(t('live.email.wrong')); return; }
+    keepEmail(e);
     setBusy(true);
-    void sendSignInCode(e).then(r => {
+    void emailSignIn(mode, e, pw).then(r => {
+      if (r.ok) return; // signed in: the router moves on
       setBusy(false);
-      if (r === 'ok') {
-        setUi({ authEmail: e });
-        try { sessionStorage.setItem(EMAIL_KEY, e); } catch { /* ignore */ }
-        nav('auth-code');
-      } else setErr(r === 'limit' ? t('live.err.tooMany') : t('live.email.failed'));
+      const prov = providerName(r.providers);
+      switch (r.error) {
+        case 'bad_email': setEmailErr(t('live.email.invalid')); break;
+        case 'weak_password': setPwErr(t('live.email.weak')); break;
+        case 'wrong': setPwErr(t('live.email.wrong')); break;
+        case 'email_taken':
+          if (r.hasPassword === false && prov) setNote(t('live.email.takenSocial', { provider: prov }));
+          else { setMode('in'); setUi({ authMode: 'in' }); setNote(t('live.email.taken')); }
+          break;
+        case 'no_password': setNote(t('live.email.noPassword', { provider: prov ?? 'Google' })); break;
+        case 'locked': setNote(t('live.email.locked')); break;
+        case 'disabled': setNote(t('live.email.disabled')); break;
+        case 'too_many': setNote(t('live.err.tooMany')); break;
+        case 'network': setNote(t('live.err.network')); break;
+        case 'not_configured': setNote(t('live.email.notSet')); break;
+        default: setNote(t('live.err.generic'));
+      }
     });
   };
   return (
     <Screen tone="cream" side="family" header={<TopBar back="welcome" />} nav={<SlimHeader back="welcome" />} brand={<BrandPanel side="family" kind="auth" />}
-      footer={<Footer back="welcome"><Button onClick={submit} disabled={busy} testId="email-send">{busy ? t('live.signin.working') : t('live.email.send')}</Button><div className="footer__fine">{t('auth.terms')}</div></Footer>}>
+      footer={<Footer back="welcome"><Button onClick={submit} disabled={busy} testId="email-go">{busy ? t('live.signin.working') : mode === 'up' ? t('live.email.goUp') : t('live.email.goIn')}</Button><div className="footer__fine">{t('auth.terms')}</div></Footer>}>
       <div className="pad">
-        <Tag tone="white" icon="mail">{t('live.signin.title')}</Tag>
-        <h1 className="h1 h1--xl mt-12">{t('live.email.title')}</h1>
-        <p className="lead">{t('live.email.body')}</p>
-        <div className="mt-24">
+        <Segmented label={t('live.signin.title')} value={mode} onChange={switchMode} testId="email-mode"
+          options={[{ v: 'up', label: t('live.email.tabUp') }, { v: 'in', label: t('live.email.tabIn') }]} />
+        <h1 className="h1 h1--xl mt-18" data-testid="email-title">{mode === 'up' ? t('live.email.titleUp') : t('live.email.titleIn')}</h1>
+        <p className="lead">{mode === 'up' ? t('live.email.bodyUp') : t('live.email.bodyIn')}</p>
+        <div className="stack gap-12 mt-18">
           <Field label={t('live.email.label')} value={email} type="email" inputMode="email" icon="mail" placeholder={t('live.email.ph')} testId="email"
-            onChange={v => { setEmail(v.slice(0, 120)); setErr(null); }} onEnter={submit} error={err} />
+            onChange={v => { setEmail(v.slice(0, 120)); setEmailErr(null); setNote(null); }} onEnter={submit} error={emailErr} />
+          <Field label={t('live.email.pw')} value={pw} type={show ? 'text' : 'password'} icon="lock" testId="password"
+            hint={mode === 'up' ? t('live.email.pwHint') : undefined} error={pwErr}
+            onChange={v => { setPw(v.slice(0, 72)); setPwErr(null); setNote(null); }} onEnter={submit} />
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <button type="button" className="topbar__link" style={{ padding: 0 }} onClick={() => setShow(x => !x)} data-testid="password-show">{show ? t('live.email.hide') : t('live.email.show')}</button>
+            {mode === 'in' && <button type="button" className="topbar__link" style={{ padding: 0 }} onClick={() => { keepEmail(email.trim().toLowerCase()); nav('auth-forgot'); }} data-testid="forgot-open">{t('live.email.forgot')}</button>}
+          </div>
+          {note && <Note tone="warn" icon="info" className="mt-8"><span data-testid="email-note">{note}</span></Note>}
         </div>
         <div className="spacer" />
       </div>
@@ -523,43 +551,86 @@ export function AuthEmail() {
   );
 }
 
-export function AuthCode() {
+/** "Forgot password?": a reset link by email. */
+export function AuthForgot() {
   const t = useT();
-  const email = savedEmail();
-  const [digits, setDigits] = useState<string[]>(['', '', '', '', '', '']);
-  const [err, setErr] = useState(false);
+  const [email, setEmail] = useState(savedEmail);
+  const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [left, setLeft] = useCountdown(60);
-  const [round, setRound] = useState(0);
-  useEffect(() => { if (!email) nav('auth-email', undefined, { replace: true }); }, [email]);
-  const code = digits.join('');
-  const submit = (c = code) => {
-    if (busy || c.length < 6) return;
+  const [sent, setSent] = useState<string | null>(null);
+  const submit = () => {
+    if (busy) return;
+    const e = email.trim().toLowerCase();
+    if (!validEmail(e)) { setErr(t('live.email.invalid')); return; }
+    keepEmail(e);
     setBusy(true);
-    void verifySignInCode(email, c).then(r => {
+    void forgotPassword(e).then(r => {
       setBusy(false);
-      // start over with empty boxes, so editing one box doesn't resend a half-wrong code
-      if (r !== 'ok') { setErr(true); setDigits(['', '', '', '', '', '']); setRound(x => x + 1); if (r === 'error') toast(t('live.err.generic')); }
+      if (r === 'sent') setSent(e);
+      else setErr(r === 'off' ? t('live.forgot.off') : r === 'limit' ? t('live.err.tooMany') : t('live.err.generic'));
     });
-  };
-  const resend = () => {
-    setLeft(60);
-    void sendSignInCode(email).then(r => toast(r === 'ok' ? t('live.code.resent') : r === 'limit' ? t('live.err.tooMany') : t('live.email.failed')));
   };
   return (
     <Screen tone="cream" side="family" header={<TopBar back="auth-email" />} nav={<SlimHeader back="auth-email" />} brand={<BrandPanel side="family" kind="auth" />}
-      footer={<Footer back="auth-email"><Button onClick={() => submit()} disabled={code.length < 6 || busy} testId="code-go">{busy ? t('live.signin.working') : t('live.code.go')}</Button></Footer>}>
-      <div className="pad mt-8">
-        <h1 className="h1">{t('live.code.title')}</h1>
-        <p className="lead" data-testid="code-body">{t('live.code.body', { email })}</p>
-        <OtpBoxes key={round} digits={digits} setDigits={setDigits} error={err} onComplete={submit} onEdit={() => setErr(false)} label={t('live.code.title')} />
-        {err && <div className="error" role="alert">{t('live.code.wrong')}</div>}
-        <Note className="mt-16" tone="info" icon="mail">{t('live.code.link')}</Note>
-        <div className="row mt-18" style={{ justifyContent: 'space-between' }}>
-          {left > 0 ? <span className="small muted">{t('auth.resendIn', { s: left })}</span>
-            : <button type="button" className="topbar__link" style={{ padding: 0 }} onClick={resend} data-testid="code-resend">{t('auth.resend')}</button>}
-          <button type="button" className="topbar__link" style={{ padding: 0 }} onClick={() => nav('auth-email')}>{t('live.code.changeEmail')}</button>
-        </div>
+      footer={<Footer back="auth-email">{sent
+        ? <Button onClick={() => { setUi({ authMode: 'in' }); nav('auth-email'); }} testId="forgot-back">{t('live.forgot.back')}</Button>
+        : <Button onClick={submit} disabled={busy} testId="forgot-send">{busy ? t('live.signin.working') : t('live.forgot.send')}</Button>}</Footer>}>
+      <div className="pad">
+        <Tag tone="white" icon="lock">{t('live.email.forgot')}</Tag>
+        {sent ? <>
+          <h1 className="h1 h1--xl mt-12">{t('live.forgot.sentT')}</h1>
+          <p className="lead" data-testid="forgot-sent">{t('live.forgot.sentB', { email: sent })}</p>
+        </> : <>
+          <h1 className="h1 h1--xl mt-12">{t('live.forgot.title')}</h1>
+          <p className="lead">{t('live.forgot.body')}</p>
+          <div className="mt-24">
+            <Field label={t('live.email.label')} value={email} type="email" inputMode="email" icon="mail" placeholder={t('live.email.ph')} testId="forgot-email"
+              onChange={v => { setEmail(v.slice(0, 120)); setErr(null); }} onEnter={submit} error={err} />
+          </div>
+        </>}
+        <div className="spacer" />
+      </div>
+    </Screen>
+  );
+}
+
+/** From the emailed link (?reset=…#auth-reset): choose a new password, then signed in. */
+export function AuthReset() {
+  const t = useT();
+  const token = BOOT.reset ?? '';
+  const [pw, setPw] = useState('');
+  const [show, setShow] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [dead, setDead] = useState(!token);
+  const [busy, setBusy] = useState(false);
+  const submit = () => {
+    if (busy || dead) return;
+    if ([...pw].length < 8) { setErr(t('live.email.weak')); return; }
+    setBusy(true);
+    void resetPassword(token, pw).then(r => {
+      if (r === 'ok') { BOOT.reset = undefined; toast(t('live.reset.done')); nav('welcome', undefined, { replace: true }); return; }
+      setBusy(false);
+      if (r === 'invalid') setDead(true);
+      else setErr(r === 'weak' ? t('live.email.weak') : r === 'limit' ? t('live.err.tooMany') : t('live.err.generic'));
+    });
+  };
+  return (
+    <Screen tone="cream" side="family" header={<TopBar back="welcome" />} nav={<SlimHeader back="welcome" />} brand={<BrandPanel side="family" kind="auth" />}
+      footer={<Footer back="welcome">{dead
+        ? <Button onClick={() => nav('auth-forgot')} testId="reset-again">{t('live.reset.again')}</Button>
+        : <Button onClick={submit} disabled={busy} testId="reset-go">{busy ? t('live.signin.working') : t('live.reset.go')}</Button>}</Footer>}>
+      <div className="pad">
+        <Tag tone="white" icon="lock">{t('live.email.forgot')}</Tag>
+        <h1 className="h1 h1--xl mt-12">{t('live.reset.title')}</h1>
+        {dead ? <Note tone="warn" icon="info" className="mt-16"><span data-testid="reset-dead">{token ? t('live.reset.invalid') : t('live.reset.missing')}</span></Note> : <>
+          <p className="lead">{t('live.reset.body')}</p>
+          <div className="stack gap-12 mt-24">
+            <Field label={t('live.reset.label')} value={pw} type={show ? 'text' : 'password'} icon="lock" testId="reset-password"
+              onChange={v => { setPw(v.slice(0, 72)); setErr(null); }} onEnter={submit} error={err} />
+            <button type="button" className="topbar__link" style={{ padding: 0, alignSelf: 'flex-start' }} onClick={() => setShow(x => !x)}>{show ? t('live.email.hide') : t('live.email.show')}</button>
+          </div>
+        </>}
+        <div className="spacer" />
       </div>
     </Screen>
   );

@@ -1,8 +1,13 @@
-// A small fetch-based Supabase client: Auth, PostgREST, RPC, edge functions and Storage. No dependencies.
-import { CONFIG, appUrl } from '../config';
+// A small fetch-based client: our own login server (/api/auth) for sign-in, and Supabase for PostgREST, RPC,
+// edge functions and Storage. No dependencies.
+//
+// Sessions: the login server keeps a 60-day session in an HttpOnly cookie that only /api/auth receives, and hands
+// out 1-hour access tokens. Only the access token is kept here (and in localStorage); Supabase trusts it because
+// it is signed by our login server (Third-Party Auth). When it runs out, refresh() asks /api/auth/refresh.
+import { CONFIG } from '../config';
 
-export interface AuthUser { id: string; email?: string; user_metadata?: Record<string, unknown> }
-export interface Session { access_token: string; refresh_token: string; expires_at: number; user: AuthUser }
+export interface AuthUser { id: string; email?: string | null }
+export interface Session { access_token: string; expires_at: number; user: AuthUser }
 
 const SESSION_KEY = 'yayamatch-live-session';
 
@@ -20,6 +25,7 @@ export class ApiError extends Error {
 
 const base = () => CONFIG?.supabaseUrl ?? '';
 const key = () => CONFIG?.supabaseKey ?? '';
+const AUTH = '/api/auth';
 
 // ---------- session ----------
 let session: Session | null = readSession();
@@ -32,7 +38,7 @@ function readSession(): Session | null {
     const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const s = JSON.parse(raw) as Session;
-    return s && s.access_token && s.refresh_token ? s : null;
+    return s && s.access_token && s.user?.id ? s : null;
   } catch { return null; }
 }
 
@@ -53,19 +59,11 @@ export function setSession(s: Session | null) {
   sessionListeners.forEach(l => l(s));
 }
 
-/** Turns a GoTrue token response (or the #access_token hash) into a session. */
-export function sessionFrom(r: { access_token: string; refresh_token: string; expires_in?: number | string; expires_at?: number | string; user?: AuthUser }, user?: AuthUser): Session {
-  const now = Math.floor(Date.now() / 1000);
-  const exp = r.expires_at ? Number(r.expires_at) : now + Number(r.expires_in ?? 3600);
-  return { access_token: r.access_token, refresh_token: r.refresh_token, expires_at: exp, user: r.user ?? user ?? { id: userIdFromJwt(r.access_token) ?? '' } };
-}
+/** What the login server answers on sign-in, refresh and reset. */
+export interface AuthResult { access_token: string; expires_at: number; user: AuthUser; created?: boolean }
 
-function userIdFromJwt(jwt: string): string | null {
-  try {
-    const p = jwt.split('.')[1];
-    const json = JSON.parse(atob(p.replace(/-/g, '+').replace(/_/g, '/')));
-    return typeof json.sub === 'string' ? json.sub : null;
-  } catch { return null; }
+export function sessionFrom(r: AuthResult): Session {
+  return { access_token: r.access_token, expires_at: Number(r.expires_at), user: { id: r.user.id, email: r.user.email ?? null } };
 }
 
 function scheduleRefresh() {
@@ -77,25 +75,49 @@ function scheduleRefresh() {
   refreshTimer = window.setTimeout(() => { void refresh(); }, Math.min(ms, 2_000_000_000));
 }
 
-/** Refreshes the session. Resolves false (and signs out locally) when the refresh token is no longer valid. */
-export function refresh(): Promise<boolean> {
-  if (!session) return Promise.resolve(false);
+/**
+ * A fresh access token from the session cookie. Resolves false (and signs out locally) when the session is gone.
+ * `force` also tries when nothing is signed in here yet (just back from Facebook, or storage was cleared).
+ */
+export function refresh(force = false): Promise<boolean> {
+  if (!session && !force) return Promise.resolve(false);
   if (refreshing) return refreshing;
-  const rt = session.refresh_token;
   refreshing = (async () => {
     try {
-      const r = await raw<{ access_token: string; refresh_token: string; expires_in: number; user: AuthUser }>(
-        '/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: JSON.stringify({ refresh_token: rt }) }, false);
-      setSession(sessionFrom(r));
+      setSession(sessionFrom(await authCall<AuthResult>('refresh')));
       return true;
     } catch (e) {
-      if (e instanceof ApiError && (e.status === 400 || e.status === 401 || e.status === 403)) setSession(null);
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) { if (session) setSession(null); }
       return false;
     } finally {
       refreshing = null;
     }
   })();
   return refreshing;
+}
+
+/** A call to our login server. Same origin, so the session cookie goes along; errors carry the server's code. */
+async function authCall<T>(route: string, body?: unknown, method: 'GET' | 'POST' = 'POST'): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${AUTH}/${route}`, {
+      method,
+      credentials: 'same-origin',
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (e) {
+    throw new ApiError(0, 'network', 'network', String(e));
+  }
+  const text = await res.text();
+  let out: unknown = null;
+  if (text) { try { out = JSON.parse(text); } catch { out = text; } }
+  if (!res.ok) {
+    const b = (out && typeof out === 'object' ? out : {}) as Record<string, unknown>;
+    const code = String(b.error ?? res.status);
+    throw new ApiError(res.status, code, code, out);
+  }
+  return out as T;
 }
 
 // ---------- low-level request ----------
@@ -125,44 +147,29 @@ async function raw<T>(path: string, init: RequestInit = {}, auth = true, retried
   return body as T;
 }
 
-// ---------- auth ----------
+// ---------- auth (our login server) ----------
+export interface Providers { email?: boolean; google?: boolean; facebook?: boolean; reset?: boolean; ready?: boolean }
+
+async function signedIn(p: Promise<AuthResult>): Promise<AuthResult> {
+  const r = await p;
+  setSession(sessionFrom(r));
+  return r;
+}
+
 export const auth = {
-  /** Sends a sign-in email (a 6-digit code, or a magic link until the email template is changed). */
-  sendEmailCode(email: string) {
-    return raw('/auth/v1/otp?redirect_to=' + encodeURIComponent(appUrl()), { method: 'POST', body: JSON.stringify({ email, create_user: true }) }, false);
-  },
-  async verifyEmailCode(email: string, token: string): Promise<Session> {
-    const r = await raw<{ access_token: string; refresh_token: string; expires_in: number; user: AuthUser }>(
-      '/auth/v1/verify', { method: 'POST', body: JSON.stringify({ type: 'email', email, token }) }, false);
-    const s = sessionFrom(r);
-    setSession(s);
-    return s;
-  },
-  async signInWithPassword(email: string, password: string): Promise<Session> {
-    const r = await raw<{ access_token: string; refresh_token: string; expires_in: number; user: AuthUser }>(
-      '/auth/v1/token?grant_type=password', { method: 'POST', body: JSON.stringify({ email, password }) }, false);
-    const s = sessionFrom(r);
-    setSession(s);
-    return s;
-  },
-  /** Public auth settings: which sign-in providers are switched on in the Supabase dashboard. */
-  settings(): Promise<{ external?: Record<string, boolean> }> {
-    return raw<{ external?: Record<string, boolean> }>('/auth/v1/settings', { method: 'GET' }, false);
-  },
-  /** "Sign in with Google": Supabase verifies Google's ID token (signature, issuer, audience, expiry, nonce) and returns a session. */
-  async signInWithIdToken(provider: 'google', idToken: string, nonce: string): Promise<Session> {
-    const r = await raw<{ access_token: string; refresh_token: string; expires_in: number; user: AuthUser }>(
-      '/auth/v1/token?grant_type=id_token', { method: 'POST', body: JSON.stringify({ provider, id_token: idToken, nonce }) }, false);
-    const s = sessionFrom(r);
-    setSession(s);
-    return s;
-  },
-  oauthUrl(provider: 'google' | 'facebook'): string {
-    return `${base()}/auth/v1/authorize?provider=${provider}&redirect_to=${encodeURIComponent(appUrl())}`;
-  },
-  getUser(): Promise<AuthUser> { return raw<AuthUser>('/auth/v1/user', { method: 'GET' }); },
+  /** Email + password sign-up: no confirmation email, the account works at once. */
+  signUp(email: string, password: string): Promise<AuthResult> { return signedIn(authCall<AuthResult>('signup', { email, password })); },
+  signIn(email: string, password: string): Promise<AuthResult> { return signedIn(authCall<AuthResult>('login', { email, password })); },
+  /** Google's ID token (from its button) and the raw nonce; the login server checks both with Google's keys. */
+  google(credential: string, nonce: string): Promise<AuthResult> { return signedIn(authCall<AuthResult>('google', { credential, nonce })); },
+  /** Leaves for Facebook's login dialog; Facebook sends people back to /api/auth/facebook/callback, then the app. */
+  facebookUrl(): string { return `${AUTH}/facebook`; },
+  forgot(email: string, lang: string): Promise<{ sent: boolean }> { return authCall('forgot', { email, lang }); },
+  reset(token: string, password: string): Promise<AuthResult> { return signedIn(authCall<AuthResult>('reset', { token, password })); },
+  /** Which sign-ins the login server has set up. */
+  providers(): Promise<Providers> { return authCall<Providers>('providers', undefined, 'GET'); },
   async signOut(): Promise<void> {
-    try { if (session) await raw('/auth/v1/logout', { method: 'POST' }, true, true); } catch { /* sign out locally anyway */ }
+    try { await authCall('logout'); } catch { /* sign out locally anyway */ }
     setSession(null);
   },
 };

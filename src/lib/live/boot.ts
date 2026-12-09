@@ -1,11 +1,15 @@
 // Runs before the hash router reads location.hash (main.tsx imports it first).
-// Live mode only: picks up sign-in tokens (#access_token=…), sign-in errors (?error=… or #error=…),
-// and returns from Didit (?didit=1…) and PayMongo (?paid=… / ?cancelled=…), then cleans the URL.
+// Live mode only: picks up returns from our login server (?signin=facebook, ?auth_error=…), password-reset links
+// (?reset=…#auth-reset), older sign-in errors (?error=…), and returns from Didit (?didit=1…) and PayMongo
+// (?paid=… / ?cancelled=…), then cleans the URL so nothing sensitive stays in the address bar or history.
 import { LIVE } from '../config';
 
 export interface BootInfo {
-  tokens?: { access_token: string; refresh_token: string; expires_in?: string; expires_at?: string; type?: string };
+  /** Just back from Facebook through /api/auth: the session cookie is set, an access token is one refresh away. */
+  signedIn?: string;
   authError?: string;
+  /** The token from a password-reset link. */
+  reset?: string;
   didit?: { sessionId: string | null; status: string | null };
   paid?: string;
   cancelled?: string;
@@ -26,20 +30,19 @@ if (LIVE && typeof location !== 'undefined') {
   let touched = false;
   let route: string | null = null;
 
-  if (/(^|&)(access_token|error|error_description)=/.test(hash)) {
+  if (/(^|&)(error|error_description)=/.test(hash)) {
     const h = new URLSearchParams(hash);
-    const at = h.get('access_token'); const rt = h.get('refresh_token');
-    if (at && rt) BOOT.tokens = { access_token: at, refresh_token: rt, expires_in: h.get('expires_in') ?? undefined, expires_at: h.get('expires_at') ?? undefined, type: h.get('type') ?? undefined };
-    const err = h.get('error_description') || h.get('error');
-    if (err) BOOT.authError = err;
+    BOOT.authError = h.get('error_description') || h.get('error') || 'error';
     touched = true;
     route = '#welcome';
   }
-  if (q.has('error') || q.has('error_description')) {
-    BOOT.authError = q.get('error_description') || q.get('error') || 'error';
+  if (q.has('error') || q.has('error_description') || q.has('auth_error')) {
+    BOOT.authError = q.get('auth_error') || q.get('error_description') || q.get('error') || 'error';
     touched = true;
     route = route ?? '#welcome';
   }
+  if (q.get('signin')) { BOOT.signedIn = q.get('signin')!; touched = true; route = route ?? '#welcome'; }
+  if (q.get('reset')) { BOOT.reset = q.get('reset')!; touched = true; route = '#auth-reset'; }
   if (q.get('didit')) {
     BOOT.didit = { sessionId: q.get('verificationSessionId') ?? q.get('session_id'), status: q.get('status') };
     touched = true;

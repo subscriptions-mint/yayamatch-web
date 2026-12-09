@@ -1,9 +1,11 @@
 // In-memory stand-in for the YayaMatch Supabase project, for scripts/e2e-live.mjs.
-// Implements what the app calls: Auth (email code, password, OAuth redirect, refresh), PostgREST (filters, upsert,
+// Implements what the app calls: the login_* RPCs our own login server (server/auth.mjs) uses with the secret key,
+// access tokens signed by that server (ES256, checked against the key it stored, like Supabase's third-party auth),
+// PostgREST (filters, upsert,
 // a light version of the RLS rules in 0001/0002), the RPCs (0001 + 0002, plus the two proposed in 0003),
 // the edge functions (test mode, plus switchable "live" Didit / PayMongo returns) and Storage.
 // Realtime is not mocked on purpose: the app must keep working on polling alone.
-import { randomUUID, randomInt, createHash } from 'node:crypto';
+import { randomUUID, createPublicKey, verify as cryptoVerify } from 'node:crypto';
 
 const ID_TYPE = { license: 'drivers' };
 const ARR = a => (a === 'livein' ? 'live-in' : 'live-out');
@@ -14,12 +16,12 @@ const REGION = { cebu: 'r7', davao: 'r11' };
 
 export function createMock({ helpers, households, seedPassword, appUrl }) {
   const T = { profiles: [], families: [], helpers: [], checks: [], likes: [], passes: [], blocks: [], matches: [], messages: [], purchases: [], hires: [], reports: [] };
-  const users = new Map(); // email -> { id, email, password }
-  const tokens = new Map(); // access or refresh token -> uid
+  const users = new Map(); // email -> login account
+  const accounts = new Map(); // id -> login account { id, email, password, verified, disabled, failed, lockedUntil }
+  const L = { identities: new Map(), sessions: new Map(), resets: new Map(), keys: [], rate: new Map(), fbDeletions: new Map() };
   const storage = new Map(); // bucket/path -> { body, type }
-  const mail = {}; // email -> last code
   const calls = []; // rpc and function names, in order
-  const flags = { diditLive: false, paymongoLive: false, has0003: true, idChecksRequired: true, providers: { google: true, facebook: false }, googleClientId: 'test-client.apps.googleusercontent.com' };
+  const flags = { diditLive: false, paymongoLive: false, has0003: true, idChecksRequired: true, issuer: 'https://yayamatch-web-opal.vercel.app/api/auth', serviceKey: 'sb_secret_test_key' };
   let clock = Date.now() - 3600_000;
   const tick = () => new Date((clock += 1000)).toISOString();
 
@@ -60,7 +62,13 @@ export function createMock({ helpers, households, seedPassword, appUrl }) {
     if (k.checks.id) check(p.id, 'household_id', { checked_on: ymDay(k.checks.id) });
   }
   // the two shared sample sign-ins
-  const addUser = (email, password, p) => { const prof = profile({ email, ...p }); users.set(email, { id: prof.id, email, password }); return prof; };
+  const addAccount = (email, password, extra = {}) => {
+    const a = { id: extra.id ?? randomUUID(), email, password, verified: !!extra.verified, disabled: false, failed: 0, lockedUntil: 0 };
+    accounts.set(a.id, a);
+    if (email) users.set(email, a);
+    return a;
+  };
+  const addUser = (email, password, p) => { const prof = profile({ email, ...p }); addAccount(email, password, { id: prof.id, verified: true }); return prof; };
   const kristine = addUser('kristine.seed@example.com', seedPassword, { side: 'yaya', lang: 'tl', is_seed: true, demo_login: true, onboarded: true, display_name: 'Kristine' });
   T.helpers.push({ ...helperRow({ ...helpers[0], firstName: 'Kristine', lastInitial: 'V', city: 'qc', photo: 'kristine.jpg' }, kristine.id) });
   check(kristine.id, 'id', { id_type: 'philid', checked_on: '2026-10-20' });
@@ -68,7 +76,7 @@ export function createMock({ helpers, households, seedPassword, appUrl }) {
   T.families.push({ ...familyRow({ ...households[1], name: 'Santos Family', city: 'makati' }, santos.id) });
   check(santos.id, 'household_id', { checked_on: '2026-10-20' });
   // an admin, and one ID check waiting for review
-  const admin = addUser('admin@yayamatch.test', null, { side: 'family', role: 'admin', onboarded: true, display_name: 'Ops' });
+  const admin = addUser('admin@yayamatch.test', 'admin-pass-123', { side: 'family', role: 'admin', onboarded: true, display_name: 'Ops' });
   T.families.push({ ...familyRow({ ...households[2], name: 'Ops Family' }, admin.id), visible: false });
   const reviewee = addUser('joy@example.com', null, { side: 'yaya', lang: 'tl', onboarded: true, display_name: 'Joy' });
   T.helpers.push({ ...helperRow({ ...helpers[3], firstName: 'Joy', lastInitial: 'M' }, reviewee.id), visible: true });
@@ -357,8 +365,11 @@ export function createMock({ helpers, households, seedPassword, appUrl }) {
       T.helpers = T.helpers.filter(x => x.id !== me);
       T.families = T.families.filter(x => x.id !== me);
       T.profiles = T.profiles.filter(x => x.id !== me);
+      // login_delete_account: the login account, its Google/Facebook links and its sessions
+      accounts.delete(me);
       for (const [email, u] of [...users]) if (u.id === me) users.delete(email);
-      for (const [tok, uid] of [...tokens]) if (uid === me) tokens.delete(tok);
+      for (const [k, id] of [...L.identities]) if (id === me) L.identities.delete(k);
+      for (const [k, x] of [...L.sessions]) if (x.account === me) L.sessions.delete(k);
       return ok({ deleted: true });
     },
     'biodata-read'() {
@@ -367,17 +378,125 @@ export function createMock({ helpers, households, seedPassword, appUrl }) {
     },
   };
 
-  // ---------- auth ----------
-  function issue(uid) {
-    const access = 'at-' + randomUUID(); const refresh = 'rt-' + randomUUID();
-    tokens.set(access, uid); tokens.set(refresh, uid);
-    const u = T.profiles.find(p => p.id === uid);
-    return { access_token: access, refresh_token: refresh, expires_in: 3600, token_type: 'bearer', user: { id: uid, email: u?.email } };
+  // ---------- own login (0008_own_login.sql), called by server/auth.mjs with the secret key ----------
+  const providersOf = id => [...L.identities].filter(([, a]) => a === id).map(([k]) => k.split(':')[0]);
+  const normEmail = e => (typeof e === 'string' && e.trim() ? e.trim().toLowerCase() : null);
+  const pwOk = pw => typeof pw === 'string' && [...pw].length >= 8 && Buffer.byteLength(pw) <= 72;
+  function newLoginAccount(email, extra = {}) {
+    const p = profile({ email, display_name: extra.name ?? null });
+    return addAccount(email, extra.password ?? null, { id: p.id, verified: !!extra.verified });
   }
-  function userFor(email) {
-    let u = users.get(email);
-    if (!u) { const p = profile({ email }); u = { id: p.id, email, password: null }; users.set(email, u); }
-    return u;
+  const loginRpcs = {
+    login_signup({ p_email, p_password, p_name }) {
+      const e = normEmail(p_email);
+      if (!e || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return { error: 'bad_email' };
+      if (!pwOk(p_password)) return { error: 'weak_password' };
+      const a = users.get(e);
+      if (a) return { error: 'email_taken', providers: providersOf(a.id), has_password: !!a.password };
+      const n = newLoginAccount(e, { password: p_password, name: p_name });
+      return { id: n.id, email: e, created: true };
+    },
+    login_password({ p_email, p_password }) {
+      const a = users.get(normEmail(p_email));
+      if (!a) return { error: 'wrong' };
+      if (a.disabled) return { error: 'disabled' };
+      if (a.lockedUntil > Date.now()) return { error: 'locked', until: new Date(a.lockedUntil).toISOString() };
+      if (!a.password) return { error: 'no_password', providers: providersOf(a.id) };
+      if (a.password !== p_password) {
+        a.failed += 1;
+        if (a.failed >= 10) { a.failed = 0; a.lockedUntil = Date.now() + 15 * 60_000; }
+        return { error: 'wrong' };
+      }
+      a.failed = 0; a.lockedUntil = 0;
+      return { id: a.id, email: a.email };
+    },
+    login_social({ p_provider, p_subject, p_email, p_email_verified, p_name }) {
+      if (!['google', 'facebook'].includes(p_provider) || !p_subject) return { error: 'bad_request' };
+      const key = `${p_provider}:${p_subject}`;
+      const e = normEmail(p_email);
+      let id = L.identities.get(key) ?? null;
+      let created = false;
+      if (!id && e && p_email_verified) {
+        const a = users.get(e);
+        if (a) {
+          id = a.id;
+          if (!a.verified) { a.password = null; a.verified = true; for (const x of L.sessions.values()) if (x.account === id) x.revoked = true; }
+          L.identities.set(key, id);
+        }
+      }
+      if (!id) {
+        const n = newLoginAccount(p_email_verified && e && !users.has(e) ? e : null, { verified: !!(p_email_verified && e), name: p_name });
+        id = n.id; created = true;
+        L.identities.set(key, id);
+      }
+      const a = accounts.get(id);
+      if (a.disabled) return { error: 'disabled' };
+      return { id, email: a.email, created };
+    },
+    login_session_start({ p_account, p_token_hash, p_method }) {
+      const id = randomUUID();
+      L.sessions.set(p_token_hash, { id, account: p_account, method: p_method, revoked: false, expires: Date.now() + 60 * 86400_000 });
+      return id;
+    },
+    login_session_check({ p_token_hash }) {
+      const x = L.sessions.get(p_token_hash);
+      const a = x && accounts.get(x.account);
+      if (!x || x.revoked || x.expires < Date.now() || !a || a.disabled) return { error: 'no_session' };
+      return { id: a.id, email: a.email, session_id: x.id };
+    },
+    login_session_end({ p_token_hash }) { const x = L.sessions.get(p_token_hash); if (x) x.revoked = true; return null; },
+    login_reset_start({ p_email, p_token_hash }) {
+      const a = users.get(normEmail(p_email));
+      if (!a || a.disabled) return { error: 'no_account' };
+      if ([...L.resets.values()].filter(r => r.account === a.id && r.created > Date.now() - 3600_000).length >= 3) return { error: 'too_many' };
+      L.resets.set(p_token_hash, { account: a.id, created: Date.now(), expires: Date.now() + 3600_000, used: false });
+      return { id: a.id, email: a.email };
+    },
+    login_reset_finish({ p_token_hash, p_password }) {
+      if (!pwOk(p_password)) return { error: 'weak_password' };
+      const r = L.resets.get(p_token_hash);
+      const a = r && accounts.get(r.account);
+      if (!r || r.used || r.expires < Date.now() || !a || a.disabled) return { error: 'invalid' };
+      for (const x of L.resets.values()) if (x.account === a.id) x.used = true;
+      Object.assign(a, { password: p_password, verified: true, failed: 0, lockedUntil: 0 });
+      for (const x of L.sessions.values()) if (x.account === a.id) x.revoked = true;
+      return { id: a.id, email: a.email };
+    },
+    login_key_current() { const k = L.keys.find(x => !x.retired); return k ? { kid: k.kid, private_jwk: k.private_jwk } : null; },
+    login_key_add({ p_kid, p_private, p_public }) {
+      if (!L.keys.some(x => !x.retired)) L.keys.push({ kid: p_kid, private_jwk: p_private, public_jwk: p_public, retired: false });
+      return loginRpcs.login_key_current();
+    },
+    login_keys_public() { return L.keys.map(k => k.public_jwk); },
+    login_rate_hit({ p_bucket, p_limit, p_window_seconds }) {
+      const r = L.rate.get(p_bucket);
+      if (!r || r.start < Date.now() - p_window_seconds * 1000) { L.rate.set(p_bucket, { hits: 1, start: Date.now() }); return 1 <= p_limit; }
+      r.hits += 1;
+      return r.hits <= p_limit;
+    },
+    login_fb_delete({ p_subject, p_code }) {
+      const key = `facebook:${p_subject}`;
+      const found = L.identities.delete(key);
+      L.fbDeletions.set(p_code, { at: iso() });
+      return { code: p_code, found };
+    },
+    login_fb_deletion_status({ p_code }) { const d = L.fbDeletions.get(p_code); return d ? { code: p_code, at: d.at } : null; },
+  };
+
+  /** Like Supabase with our issuer added under Third-Party Auth: an ES256 token signed with a published key. */
+  function tokenUser(tok) {
+    const parts = String(tok).split('.');
+    if (parts.length !== 3) return null;
+    try {
+      const h = JSON.parse(Buffer.from(parts[0], 'base64url').toString());
+      const c = JSON.parse(Buffer.from(parts[1], 'base64url').toString());
+      const k = L.keys.find(x => x.kid === h.kid);
+      if (!k || h.alg !== 'ES256') return null;
+      const { kty, crv, x, y } = k.public_jwk;
+      const good = cryptoVerify('sha256', Buffer.from(`${parts[0]}.${parts[1]}`), { key: createPublicKey({ key: { kty, crv, x, y }, format: 'jwk' }), dsaEncoding: 'ieee-p1363' }, Buffer.from(parts[2], 'base64url'));
+      if (!good || c.iss !== flags.issuer || c.role !== 'authenticated' || c.exp * 1000 < Date.now()) return null;
+      return accounts.has(c.sub) ? c.sub : null;
+    } catch { return null; }
   }
 
   // ---------- request handler ----------
@@ -385,62 +504,22 @@ export function createMock({ helpers, households, seedPassword, appUrl }) {
     const url = new URL(req.url);
     const method = req.method;
     const auth = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
-    const me = tokens.get(auth) ?? null;
+    const service = req.headers.apikey === flags.serviceKey;
+    const me = service ? null : tokenUser(auth);
     const body = req.body;
     const p = url.pathname;
+    let m;
 
     if (method === 'OPTIONS') return { status: 204, body: null };
 
-    // auth
-    if (p === '/auth/v1/otp' && method === 'POST') { const email = String(body.email).toLowerCase(); mail[email] = String(randomInt(100000, 999999)); return ok({}); }
-    if (p === '/auth/v1/verify' && method === 'POST') {
-      const email = String(body.email).toLowerCase();
-      if (!mail[email] || mail[email] !== String(body.token)) return { status: 403, body: { code: 403, error_code: 'otp_expired', msg: 'Token has expired or is invalid' } };
-      delete mail[email];
-      return ok(issue(userFor(email).id));
-    }
-    if (p === '/auth/v1/token' && method === 'POST') {
-      const grant = url.searchParams.get('grant_type');
-      if (grant === 'password') {
-        const u = users.get(String(body.email).toLowerCase());
-        if (!u || !u.password || u.password !== body.password) return { status: 400, body: { error: 'invalid_grant', error_description: 'Invalid login credentials' } };
-        return ok(issue(u.id));
-      }
-      if (grant === 'id_token') {
-        // Like Supabase Auth: the provider must be on, the token's audience must be our Client ID, and the
-        // SHA-256 of the raw nonce we receive must equal the nonce Google put in the token.
-        if (body.provider !== 'google' || !flags.providers.google) return { status: 400, body: { code: 400, error_code: 'validation_failed', msg: 'Provider (issuer "https://accounts.google.com") is not enabled' } };
-        let claims = null;
-        try { claims = JSON.parse(Buffer.from(String(body.id_token).split('.')[1], 'base64url').toString()); } catch { claims = null; }
-        if (!claims || claims.iss !== 'https://accounts.google.com') return { status: 400, body: { code: 400, error_code: 'bad_jwt', msg: 'Bad ID token' } };
-        if (claims.aud !== flags.googleClientId) return { status: 400, body: { code: 400, error_code: 'validation_failed', msg: `Unacceptable audience in id_token: [${claims.aud}]` } };
-        const hashed = body.nonce ? createHash('sha256').update(String(body.nonce)).digest('hex') : null;
-        if (!hashed || hashed !== claims.nonce) return { status: 400, body: { code: 400, error_code: 'validation_failed', msg: 'Nonces mismatch' } };
-        calls.push('auth:id_token');
-        return ok(issue(userFor(String(claims.email).toLowerCase()).id));
-      }
-      if (grant === 'refresh_token') { const uid = tokens.get(body.refresh_token); if (!uid) return { status: 400, body: { error: 'invalid_grant' } }; return ok(issue(uid)); }
-    }
-    if (p === '/auth/v1/user' && method === 'GET') {
-      if (!me) return { status: 401, body: { msg: 'invalid JWT' } };
-      return ok({ id: me, email: prof(me)?.email });
-    }
-    if (p === '/auth/v1/logout') { tokens.delete(auth); return { status: 204, body: null }; }
-    if (p === '/auth/v1/settings' && method === 'GET') {
-      return ok({ external: { email: true, phone: false, apple: false, ...flags.providers }, disable_signup: false });
-    }
-    if (p === '/auth/v1/authorize') {
-      const provider = url.searchParams.get('provider');
-      const back = url.searchParams.get('redirect_to') ?? appUrl;
-      // Like real Supabase: a switched-off provider gets a bare JSON error, not a redirect back.
-      if (!flags.providers[provider]) return { status: 400, body: { code: 400, error_code: 'validation_failed', msg: 'Unsupported provider: provider is not enabled' } };
-      const s = issue(userFor(`oauth.${provider}@example.com`).id);
-      const to = `${back}#access_token=${s.access_token}&refresh_token=${s.refresh_token}&expires_in=3600&token_type=bearer&type=signup`;
-      return { status: 200, html: `<!doctype html><script>location.replace(${JSON.stringify(to)})</script>` };
+    if ((m = /^\/rest\/v1\/rpc\/(login_\w+)$/.exec(p))) {
+      calls.push('rpc:' + m[1]);
+      if (!service) return err(401, `permission denied for function ${m[1]}`, '42501');
+      const f = loginRpcs[m[1]];
+      return f ? ok(f(body ?? {})) : { status: 404, body: { code: 'PGRST202', message: `Could not find the function public.${m[1]}` } };
     }
 
     // storage
-    let m;
     if ((m = /^\/storage\/v1\/object\/public\/(photos|voice)\/(.+)$/.exec(p)) && method === 'GET') {
       const o = storage.get(m[1] + '/' + m[2]);
       return o ? { status: 200, raw: o.body, type: o.type } : { status: 404, body: { message: 'not found' } };
@@ -513,5 +592,5 @@ export function createMock({ helpers, households, seedPassword, appUrl }) {
     return { status: 404, body: { message: 'not mocked: ' + method + ' ' + p } };
   }
 
-  return { T, users, mail, calls, flags, storage, handle, prof, ids: { kristine: kristine.id, santos: santos.id, admin: admin.id, reviewee: reviewee.id } };
+  return { T, users, accounts, L, calls, flags, storage, handle, prof, ids: { kristine: kristine.id, santos: santos.id, admin: admin.id, reviewee: reviewee.id } };
 }

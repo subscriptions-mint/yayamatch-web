@@ -369,8 +369,8 @@ export const tl: Dict = {
   // Live app only (Supabase backend).
   live: {
     signin: {
-      title: 'Mag-sign in o gumawa ng account', facebook: 'Tumuloy gamit ang Facebook', google: 'Tumuloy gamit ang Google', email: 'Gamitin na lang ang email',
-      fine: 'Walang SMS code at walang password. Hindi kami magpo-post para sa’yo.', signedInAs: 'Naka-sign in bilang {email}', signOut: 'Mag-sign out',
+      title: 'Mag-sign in o gumawa ng account', facebook: 'Tumuloy gamit ang Facebook', google: 'Tumuloy gamit ang Google', email: 'Gamitin ang email at password',
+      fine: 'Walang SMS code. Hindi kami magpo-post para sa’yo.', googleBlocked: 'Naka-block ang Google sign-in sa browser na ito. Gamitin ang Facebook o email.', signedInAs: 'Naka-sign in bilang {email}', signOut: 'Mag-sign out',
       pickSide: 'Paano mo gagamitin ang YayaMatch?', pickSideSub: 'Isang beses ka lang pipili. Magkahiwalay ang account ng pamilya at ng kasambahay.', working: 'Sandali lang…',
     },
     samples: {
@@ -380,16 +380,28 @@ export const tl: Dict = {
       testOpen: 'May test account ka? Mag-sign in gamit ang password', testTitle: 'Test account', testPassword: 'Password', testGo: 'Mag-sign in',
     },
     email: {
-      title: 'Mag-sign in gamit ang email', body: 'Magpapadala kami ng 6-digit code sa email mo. Hindi kailangan ng password.', label: 'Email address', ph: 'pangalan@example.com',
-      send: 'Ipadala ang code', invalid: 'Ilagay ang tamang email address.', failed: 'Hindi namin naipadala ang code. Tingnan ang email at subukan ulit.',
+      tabUp: 'Gumawa ng account', tabIn: 'Mag-sign in', titleUp: 'Gumawa ng account', titleIn: 'Mag-sign in gamit ang email',
+      bodyUp: 'Gamitin ang email mo at isang password. Pwede ka nang magsimula agad.', bodyIn: 'Gamitin ang email at password na ginamit mo sa pag-sign up.',
+      label: 'Email address', ph: 'pangalan@example.com', pw: 'Password', pwHint: 'Hindi bababa sa 8 character.', show: 'Ipakita ang password', hide: 'Itago ang password',
+      goUp: 'Gumawa ng account', goIn: 'Mag-sign in', invalid: 'Ilagay ang tamang email address.', weak: 'Gumamit ng hindi bababa sa 8 character.', wrong: 'Mali ang email o password.',
+      taken: 'May account na ang email na ito. Mag-sign in na lang.', takenSocial: 'Nagsa-sign in ang email na ito gamit ang {provider}. Gamitin ang button ng {provider}.',
+      noPassword: 'Nagsa-sign in ang account na ito gamit ang {provider}. Gamitin ang button na iyon, o gumawa ng password sa "Nakalimutan ang password?".',
+      locked: 'Masyadong maraming maling subok. Maghintay ng 15 minuto, o i-reset ang password mo.', disabled: 'Hindi maka-sign in ang account na ito. Mag-email sa yayamatchinfo@gmail.com para sa tulong.',
+      forgot: 'Nakalimutan ang password?', notSet: 'Inaayos pa ang pag-sign in. Pakisubukan ulit pagkalipas ng ilang minuto.',
     },
-    code: {
-      title: 'Ilagay ang code', body: 'Nagpadala kami ng 6-digit code sa {email}.', link: 'Kung link ang nasa email, buksan ito sa device na ito.',
-      go: 'Tuloy', wrong: 'Hindi tugma ang code o nag-expire na.', changeEmail: 'Ibang email ang gamitin', resent: 'Nagpadala kami ng bagong code.',
+    forgot: {
+      title: 'I-reset ang password', body: 'Ilagay ang email mo. Magpapadala kami ng link para pumili ng bagong password.', send: 'Ipadala ang link',
+      sentT: 'Tingnan ang email mo', sentB: 'Kung may YayaMatch account ang {email}, papunta na ang reset link. Gumagana ito nang 1 oras.',
+      off: 'Hindi pa available ang pag-reset ng password. Mag-email sa yayamatchinfo@gmail.com para sa tulong.', back: 'Bumalik sa sign in',
+    },
+    reset: {
+      title: 'Pumili ng bagong password', body: 'Hindi bababa sa 8 character.', label: 'Bagong password', go: 'I-save at mag-sign in',
+      invalid: 'Nag-expire na o nagamit na ang link na ito. Humingi ng bago.', again: 'Humingi ng bagong link', missing: 'Kulang ang reset link na ito.',
+      done: 'Na-save ang password. Naka-sign in ka na.',
     },
     err: {
       network: 'Walang koneksyon. Tingnan ang internet at subukan ulit.', tooMany: 'Masyadong maraming subok. Maghintay ng isang minuto.', generic: 'May mali. Pakisubukan ulit.',
-      providerOff: 'Hindi pa naka-on ang paraang ito. Gamitin na lang ang email.', linkExpired: 'Nag-expire na ang link. Humingi ng bagong code.',
+      providerOff: 'Hindi pa naka-on ang paraang ito. Gamitin na lang ang email.', linkExpired: 'Nag-expire na ang link. Humingi ng bago.', facebookCancelled: 'Kinansela ang pag-sign in gamit ang Facebook.', facebookFailed: 'Hindi natapos ang pag-sign in gamit ang Facebook. Pakisubukan ulit.',
       googleSetup: 'Hindi pa maayos ang pag-sign in gamit ang Google. Gamitin na lang ang email.', googleRetry: 'Hindi natapos ang pag-sign in gamit ang Google. Pakisubukan ulit.',
       signin: 'Hindi gumana ang pag-sign in. Pakisubukan ulit.', sample: 'Hindi maka-sign in ang sample account.', photo: 'Hindi na-upload ang litrato. Pakisubukan ulit.',
     },

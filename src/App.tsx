@@ -4,7 +4,7 @@ import { useStore } from './lib/store';
 import { useT } from './lib/i18n';
 import { Toasts } from './components/ui';
 import type { AppState, LiveState } from './lib/types';
-import { Welcome, Otp, NotFound, AuthEmail, AuthCode, Booting } from './screens/shared/Shared';
+import { Welcome, Otp, NotFound, AuthEmail, AuthForgot, AuthReset, Booting } from './screens/shared/Shared';
 import { FamilyIdCheck } from './screens/shared/IdCheck';
 import { Admin } from './screens/admin/Admin';
 import { LIVE } from './lib/config';
@@ -24,9 +24,11 @@ const liveHome = (L: LiveState) => (!L.side ? 'welcome' : L.side === 'family' ? 
 function liveGuard(name: string, s: AppState): string | null {
   const L = s.live!;
   if (L.status === 'boot') return 'wait';
-  if (L.status === 'out') return ['welcome', 'auth-email', 'auth-code'].includes(name) ? null : 'welcome';
+  if (name === 'auth-code') return 'auth-email'; // the old email-code screen (bookmarks)
+  if (name === 'auth-reset') return null; // a reset link works signed in or out
+  if (L.status === 'out') return ['welcome', 'auth-email', 'auth-forgot'].includes(name) ? null : 'welcome';
   if (!L.loaded) return 'wait';
-  if (name === 'auth-email' || name === 'auth-code') return liveHome(L);
+  if (name === 'auth-email' || name === 'auth-forgot') return liveHome(L);
   if (name === 'admin') return L.role === 'admin' ? null : liveHome(L);
   if (!L.side) return name === 'welcome' ? null : 'welcome';
   // the phone sign-in screens are demo only; the side never changes
@@ -87,7 +89,8 @@ export function App() {
   switch (route.name) {
     case 'welcome': screen = <Welcome />; break;
     case 'auth-email': screen = LIVE ? <AuthEmail /> : <NotFound />; break;
-    case 'auth-code': screen = LIVE ? <AuthCode /> : <NotFound />; break;
+    case 'auth-forgot': screen = LIVE ? <AuthForgot /> : <NotFound />; break;
+    case 'auth-reset': screen = LIVE ? <AuthReset /> : <NotFound />; break;
     case 'admin': screen = LIVE ? <Admin /> : <NotFound />; break;
     case 'f-idcheck': screen = <FamilyIdCheck />; break;
     case 'f-account': screen = <FamilyAccount />; break;

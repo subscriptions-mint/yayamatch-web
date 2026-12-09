@@ -368,8 +368,8 @@ export const en = {
   // Live app only (Supabase backend).
   live: {
     signin: {
-      title: 'Sign in or create an account', facebook: 'Continue with Facebook', google: 'Continue with Google', email: 'Use email instead',
-      fine: 'No SMS codes and no passwords. We never post anything for you.', signedInAs: 'Signed in as {email}', signOut: 'Sign out',
+      title: 'Sign in or create an account', facebook: 'Continue with Facebook', google: 'Continue with Google', email: 'Use email and a password',
+      fine: 'No SMS codes. We never post anything for you.', googleBlocked: 'Google sign-in is blocked on this browser. Use Facebook or email.', signedInAs: 'Signed in as {email}', signOut: 'Sign out',
       pickSide: 'How will you use YayaMatch?', pickSideSub: 'You choose once. A family account and a helper account stay separate.', working: 'One moment…',
     },
     samples: {
@@ -379,16 +379,28 @@ export const en = {
       testOpen: 'Have a test account? Sign in with a password', testTitle: 'Test account', testPassword: 'Password', testGo: 'Sign in',
     },
     email: {
-      title: 'Sign in with email', body: 'We will email you a 6-digit code. No password needed.', label: 'Email address', ph: 'name@example.com',
-      send: 'Send code', invalid: 'Enter a valid email address.', failed: 'We could not send the code. Check the email and try again.',
+      tabUp: 'Create account', tabIn: 'Sign in', titleUp: 'Create your account', titleIn: 'Sign in with email',
+      bodyUp: 'Use your email and a password. You can start right away.', bodyIn: 'Use the email and password you signed up with.',
+      label: 'Email address', ph: 'name@example.com', pw: 'Password', pwHint: 'At least 8 characters.', show: 'Show password', hide: 'Hide password',
+      goUp: 'Create account', goIn: 'Sign in', invalid: 'Enter a valid email address.', weak: 'Use at least 8 characters.', wrong: 'Wrong email or password.',
+      taken: 'There is already an account with this email. Sign in instead.', takenSocial: 'This email signs in with {provider}. Use the {provider} button.',
+      noPassword: 'This account signs in with {provider}. Use that button, or set a password with "Forgot password?".',
+      locked: 'Too many wrong tries. Wait 15 minutes, or reset your password.', disabled: 'This account cannot sign in. Email yayamatchinfo@gmail.com for help.',
+      forgot: 'Forgot password?', notSet: 'Sign-in is being set up. Please try again in a few minutes.',
     },
-    code: {
-      title: 'Enter the code', body: 'We sent a 6-digit code to {email}.', link: 'If the email has a sign-in link instead, open it on this device.',
-      go: 'Continue', wrong: 'That code does not match or has expired.', changeEmail: 'Use another email', resent: 'New code sent.',
+    forgot: {
+      title: 'Reset your password', body: 'Enter your email. We will send a link to choose a new password.', send: 'Send reset link',
+      sentT: 'Check your email', sentB: 'If {email} has a YayaMatch account, a reset link is on its way. It works for 1 hour.',
+      off: 'Password reset is not available yet. Email yayamatchinfo@gmail.com for help.', back: 'Back to sign in',
+    },
+    reset: {
+      title: 'Choose a new password', body: 'Use at least 8 characters.', label: 'New password', go: 'Save and sign in',
+      invalid: 'This link has expired or was already used. Ask for a new one.', again: 'Ask for a new link', missing: 'This reset link is incomplete.',
+      done: 'Password saved. You are signed in.',
     },
     err: {
       network: 'No connection. Check your internet and try again.', tooMany: 'Too many tries. Wait a minute, then try again.', generic: 'Something went wrong. Please try again.',
-      providerOff: 'That sign-in option is not turned on yet. Use email instead.', linkExpired: 'That sign-in link has expired. Ask for a new code.',
+      providerOff: 'That sign-in option is not turned on yet. Use email instead.', linkExpired: 'That link has expired. Ask for a new one.', facebookCancelled: 'Facebook sign-in was cancelled.', facebookFailed: 'Facebook sign-in did not finish. Please try again.',
       googleSetup: 'Google sign-in is not set up correctly yet. Use email instead.', googleRetry: 'Google sign-in did not finish. Please try again.',
       signin: 'Sign-in did not work. Please try again.', sample: 'The sample account could not sign in.', photo: 'The photo did not upload. Please try again.',
     },

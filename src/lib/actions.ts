@@ -61,8 +61,9 @@ export function logout(side: 'family' | 'yaya') {
 }
 
 // ---------- auth (live) ----------
-export const sendSignInCode = live.sendCode;
-export const verifySignInCode = live.verifyCode;
+export const emailSignIn = live.emailSignIn;
+export const forgotPassword = live.forgotPassword;
+export const resetPassword = live.resetPassword;
 export const signInSample = live.signInSample;
 export const signInTestAccount = live.signInTestAccount;
 export const signInWith = live.oauth;

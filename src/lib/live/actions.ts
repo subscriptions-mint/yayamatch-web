@@ -27,14 +27,48 @@ const ss = {
 };
 const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 
-// ---------- sign-in ----------
-export async function sendCode(email: string): Promise<'ok' | 'error' | 'limit'> {
-  try { await auth.sendEmailCode(email); return 'ok'; } catch (e) { return e instanceof ApiError && e.status === 429 ? 'limit' : 'error'; }
+// ---------- sign-in (our own login server) ----------
+export type EmailResult =
+  | { ok: true }
+  | { ok: false; error: 'bad_email' | 'weak_password' | 'wrong' | 'email_taken' | 'no_password' | 'locked' | 'disabled' | 'too_many' | 'network' | 'not_configured' | 'error'; providers?: string[]; hasPassword?: boolean };
+
+function emailError(e: unknown): Exclude<EmailResult, { ok: true }> {
+  if (!(e instanceof ApiError)) return { ok: false, error: 'error' };
+  if (e.status === 0) return { ok: false, error: 'network' };
+  const b = (e.body && typeof e.body === 'object' ? e.body : {}) as { providers?: string[]; has_password?: boolean };
+  const known = ['bad_email', 'weak_password', 'wrong', 'email_taken', 'no_password', 'locked', 'disabled', 'too_many', 'not_configured'] as const;
+  const code = (known as readonly string[]).includes(e.code ?? '') ? (e.code as (typeof known)[number]) : 'error';
+  return { ok: false, error: code, providers: b.providers, hasPassword: b.has_password };
 }
 
-export async function verifyCode(email: string, code: string): Promise<'ok' | 'wrong' | 'error'> {
-  try { await auth.verifyEmailCode(email, code); } catch (e) {
-    return e instanceof ApiError && e.status >= 400 && e.status < 500 ? 'wrong' : 'error';
+/** Email + password: a new account (signed in at once, no confirmation email) or an existing one. */
+export async function emailSignIn(mode: 'up' | 'in', email: string, password: string): Promise<EmailResult> {
+  try {
+    if (mode === 'up') await auth.signUp(email, password);
+    else await auth.signIn(email, password);
+  } catch (e) {
+    return emailError(e);
+  }
+  await afterSignIn();
+  return { ok: true };
+}
+
+/** "Forgot password?": the login server emails a reset link (it answers the same whether or not the email has an account). */
+export async function forgotPassword(email: string): Promise<'sent' | 'off' | 'limit' | 'error'> {
+  try { await auth.forgot(email, getState().lang); return 'sent'; } catch (e) {
+    if (e instanceof ApiError && e.status === 503) return 'off';
+    if (e instanceof ApiError && e.status === 429) return 'limit';
+    return 'error';
+  }
+}
+
+/** From the emailed link: set the new password, then signed in. */
+export async function resetPassword(token: string, password: string): Promise<'ok' | 'invalid' | 'weak' | 'limit' | 'error'> {
+  try { await auth.reset(token, password); } catch (e) {
+    if (e instanceof ApiError && e.code === 'weak_password') return 'weak';
+    if (e instanceof ApiError && e.code === 'invalid') return 'invalid';
+    if (e instanceof ApiError && e.status === 429) return 'limit';
+    return 'error';
   }
   await afterSignIn();
   return 'ok';
@@ -42,32 +76,32 @@ export async function verifyCode(email: string, code: string): Promise<'ok' | 'w
 
 export async function signInSample(email: string): Promise<boolean> {
   if (!CONFIG?.seedPassword) return false;
-  try { await auth.signInWithPassword(email, CONFIG.seedPassword); } catch { toast(tr('live.err.sample')); return false; }
+  try { await auth.signIn(email, CONFIG.seedPassword); } catch { toast(tr('live.err.sample')); return false; }
   await afterSignIn({ demo: true });
   return true;
 }
 
 /** Staging only: personal test accounts (email + password). A normal sign-in: nothing is reset. */
 export async function signInTestAccount(email: string, password: string): Promise<boolean> {
-  try { await auth.signInWithPassword(email.trim().toLowerCase(), password); } catch { toast(tr('live.err.signin')); return false; }
+  try { await auth.signIn(email.trim().toLowerCase(), password); } catch { toast(tr('live.err.signin')); return false; }
   await afterSignIn();
   return true;
 }
 
 let providersP: Promise<Record<string, boolean> | null> | null = null;
-/** Which social sign-ins are switched on in Supabase (null if that can't be checked right now). */
+/** Which sign-ins the login server has set up (null if that can't be checked right now). */
 export function socialProviders(fresh = false): Promise<Record<string, boolean> | null> {
   if (!providersP || fresh) {
-    providersP = auth.settings()
-      .then(s => s?.external ?? null)
+    providersP = auth.providers()
+      .then(p => ({ google: !!p.google, facebook: !!p.facebook, email: p.email !== false, reset: !!p.reset }))
       .catch(() => { providersP = null; return null; });
   }
   return providersP;
 }
 
-/** "Sign in with Google" (GIS button): exchange Google's ID token for a Supabase session. */
+/** "Sign in with Google" (GIS button): the login server checks Google's ID token and the nonce, then signs in. */
 export async function signInWithGoogle(idToken: string, rawNonce: string): Promise<boolean> {
-  try { await auth.signInWithIdToken('google', idToken, rawNonce); } catch (e) { toast(googleError(e), { ms: 6000 }); return false; }
+  try { await auth.google(idToken, rawNonce); } catch (e) { toast(googleError(e), { ms: 6000 }); return false; }
   await afterSignIn();
   return true;
 }
@@ -76,19 +110,19 @@ function googleError(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.status === 0) return tr('live.err.network');
     if (e.status === 429) return tr('live.err.tooMany');
-    const m = `${e.code ?? ''} ${e.message}`.toLowerCase();
-    if (/not enabled|unsupported provider|not allowed|disabled/.test(m)) return tr('live.err.providerOff');
-    if (/audience|client.?id/.test(m)) return tr('live.err.googleSetup');
-    if (/nonce|expired|invalid|bad.?jwt|signature/.test(m)) return tr('live.err.googleRetry');
+    if (e.code === 'google_off') return tr('live.err.providerOff');
+    if (e.code === 'google_audience') return tr('live.err.googleSetup');
+    if (e.code === 'google_nonce' || e.code === 'google_expired' || e.code === 'google_token') return tr('live.err.googleRetry');
   }
   return tr('live.err.signin');
 }
 
-/** Supabase answers a switched-off provider with a bare JSON error page, so check before leaving the app. */
+/** Facebook: check it is still set up, then leave for Facebook's dialog (it comes back through /api/auth). */
 export async function oauth(provider: 'google' | 'facebook') {
+  if (provider === 'google') { toast(tr('live.signin.googleBlocked'), { ms: 6000 }); return; } // only the GIS button signs in with Google
   const on = await socialProviders(true); // fresh: the setting may have changed since the page loaded
-  if (on && on[provider] !== true) { toast(tr('live.err.providerOff'), { ms: 6000 }); return; }
-  location.assign(auth.oauthUrl(provider));
+  if (on && on.facebook !== true) { toast(tr('live.err.providerOff'), { ms: 6000 }); return; }
+  location.assign(auth.facebookUrl());
 }
 
 export async function signOut() {
