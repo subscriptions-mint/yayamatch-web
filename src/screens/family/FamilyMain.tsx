@@ -16,7 +16,7 @@ import {
 import {
   discoverList, likedYouList, likedYouCount, helperById, helperName, hasPass, isPremium, urgentOn, likesLeft, chatUnlocked, reportUnlocked, planLeft, openFreeChats, freeChatCap,
 } from '../../lib/match';
-import { LIVE } from '../../lib/config';
+import { LIVE, FREE_LAUNCH } from '../../lib/config';
 import { ROLES, PRICES, FREE_LIKES_PER_DAY, QR_TTL_SEC, type Product, type Role, minWageFor, regionOf } from '../../data/constants';
 import type { Helper } from '../../lib/types';
 import { NotFound } from '../shared/Shared';
@@ -877,6 +877,7 @@ export function FamilyPlans() {
       <Screen tone="cream" side="family" nav={<FamilyNav />} desk="plans"
         header={<><BackLink onClick={() => back(ctx.returnTo)} /><PageHead title={title} sub={<>{ctxLine ? ctxLine + ' ' : ''}{t('fam.plans.body')}</>} /></>}>
         {active && <Note className="dnote" icon="check">{active}</Note>}
+        {FREE_LAUNCH && <Note className="dnote" icon="check">{t('live.freeNote')}</Note>}
         <div className="plans3">
           {showUnlock ? card('chat_unlock', t('fam.plans.unlockTitle'), t('fam.plans.unlockPer'), [t('fam.plans.unlockF1', { name: target!.firstName })]) : (
             <div className="plan dplan dplan--free">
@@ -889,8 +890,8 @@ export function FamilyPlans() {
           {card('premium', t('fam.plans.premiumTitle'), t('fam.plans.premiumPer'), [t('fam.plans.premiumF1'), t('fam.plans.premiumF2')], t('fam.plans.premiumRibbon'))}
         </div>
         <div className="plans-cta">
-          <span className="muted">{t('fam.plans.methods')}</span>
-          <Button block={false} disabled={busy} onClick={() => startCheckout(pick, ctx.returnTo, pick === 'chat_unlock' ? ctx.target : undefined)} testId="plans-continue">{t('fam.plans.cta', { price: peso(PRICES[pick]) })}</Button>
+          <span className="muted">{FREE_LAUNCH ? t('live.freeFine') : t('fam.plans.methods')}</span>
+          <Button block={false} disabled={busy} onClick={() => startCheckout(pick, ctx.returnTo, pick === 'chat_unlock' ? ctx.target : undefined)} testId="plans-continue">{FREE_LAUNCH ? t('live.freeCta') : t('fam.plans.cta', { price: peso(PRICES[pick]) })}</Button>
         </div>
         <button type="button" className="banner urgent-strip" onClick={() => startCheckout('urgent', 'f-discover')} data-testid="urgent">
           <span className="urgent-strip__icon"><Icon name="zap" size={22} /></span>
@@ -909,11 +910,12 @@ export function FamilyPlans() {
   return (
     <Screen tone="cream" side="family"
       header={<TopBar right={<IconButton name="x" label={t('common.close')} onClick={() => back(ctx.returnTo)} />} />}
-      footer={<Footer><Button disabled={busy} onClick={() => startCheckout(pick, ctx.returnTo, pick === 'chat_unlock' ? ctx.target : undefined)} testId="plans-continue">{t('fam.plans.cta', { price: peso(PRICES[pick]) })}</Button><div className="footer__fine">{t('fam.plans.methods')}</div></Footer>}>
+      footer={<Footer><Button disabled={busy} onClick={() => startCheckout(pick, ctx.returnTo, pick === 'chat_unlock' ? ctx.target : undefined)} testId="plans-continue">{FREE_LAUNCH ? t('live.freeCta') : t('fam.plans.cta', { price: peso(PRICES[pick]) })}</Button><div className="footer__fine">{FREE_LAUNCH ? t('live.freeFine') : t('fam.plans.methods')}</div></Footer>}>
       <div className="pad">
         <h1 className="h1">{title}</h1>
         <p className="lead">{ctxLine ? ctxLine + ' ' : ''}{t('fam.plans.body')}</p>
         {active && <Note className="mt-12" icon="check">{active}</Note>}
+        {FREE_LAUNCH && <Note className="mt-12" icon="check">{t('live.freeNote')}</Note>}
         {showUnlock && plan('chat_unlock', t('fam.plans.unlockTitle'), t('fam.plans.unlockPer'), [t('fam.plans.unlockF1', { name: target!.firstName })])}
         {plan('pass', t('fam.plans.passTitle'), t('fam.plans.passPer'), [t('fam.plans.passF1'), t('fam.plans.passF2'), t('fam.plans.passF3')], t('fam.plans.passRibbon'))}
         {plan('premium', t('fam.plans.premiumTitle'), t('fam.plans.premiumPer'), [t('fam.plans.premiumF1'), t('fam.plans.premiumF2')], t('fam.plans.premiumRibbon'))}
@@ -963,7 +965,7 @@ export function FamilyCheckout() {
   useEffect(() => { const id = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(id); }, []);
   // QR Ph: the bank confirms on its own, like a webhook
   useEffect(() => {
-    if (!ctx || method !== 'qrph' || phase !== 'select') return;
+    if (!ctx || FREE_LAUNCH || method !== 'qrph' || phase !== 'select') return;
     const id = window.setTimeout(() => finish('QR Ph'), 5500);
     return () => window.clearTimeout(id);
   }, [method, phase, expiresAt]);
@@ -971,9 +973,9 @@ export function FamilyCheckout() {
   const item = ctx.item;
   const amount = peso(PRICES[item]);
   const left = Math.max(0, Math.round((expiresAt - nowTs) / 1000));
-  const finish = (label: string) => {
+  const finish = (label: string, code?: string) => {
     setPhase('processing');
-    const go = () => settle(completePurchase(item, label, ctx.target), r => {
+    const go = () => settle(completePurchase(item, code ?? label, ctx.target), r => {
       if (!r) { setPhase('select'); return; }
       setRef(r);
       setPaid({ method: label, at: Date.now() });
@@ -981,7 +983,8 @@ export function FamilyCheckout() {
     });
     if (LIVE) go(); else window.setTimeout(go, 1200);
   };
-  const demoLine = LIVE ? t('live.testPay') : t('fam.checkout.demo');
+  const demoLine = LIVE ? (FREE_LAUNCH ? t('live.freeLine') : t('live.testPay')) : t('fam.checkout.demo');
+  const shownAmount = FREE_LAUNCH ? peso(0) : amount;
   if (phase === 'confirming' || phase === 'waiting') {
     const body = (
       <div className="center">
@@ -1006,7 +1009,7 @@ export function FamilyCheckout() {
           <div className="dcenter">
             <div className="dcard center">
               <span className="success__icon" style={{ margin: '0 auto' }}><Icon name="check" size={36} sw={2.6} /></span>
-              <h1 className="h1 mt-16">{t('fam.checkout.success')}</h1>
+              <h1 className="h1 mt-16">{FREE_LAUNCH ? t('live.freeDone') : t('fam.checkout.success')}</h1>
               <p className="dlead">{t(`fam.checkout.toast.${item}`)}</p>
               <table className="receipt">
                 <tbody>
@@ -1014,7 +1017,7 @@ export function FamilyCheckout() {
                   <tr><th scope="row">{t('desk.receipt.paidWith')}</th><td>{paid?.method ?? ''}</td></tr>
                   <tr><th scope="row">{t('desk.receipt.ref')}</th><td>{ref}</td></tr>
                   <tr><th scope="row">{t('desk.receipt.date')}</th><td>{dayClock(t, paid?.at ?? Date.now())}</td></tr>
-                  <tr className="receipt__total"><th scope="row">{t('desk.receipt.amount')}</th><td>{amount}</td></tr>
+                  <tr className="receipt__total"><th scope="row">{t('desk.receipt.amount')}</th><td>{shownAmount}</td></tr>
                 </tbody>
               </table>
               <p className="small muted mt-14">{demoLine}</p>
@@ -1028,10 +1031,10 @@ export function FamilyCheckout() {
       <Screen tone="cream" side="family" footer={<Footer><Button onClick={done} testId="checkout-done">{backLabel}</Button></Footer>}>
         <div className="success">
           <span className="success__icon"><Icon name="check" size={36} sw={2.6} /></span>
-          <h1 className="h1 mt-8">{t('fam.checkout.success')}</h1>
+          <h1 className="h1 mt-8">{FREE_LAUNCH ? t('live.freeDone') : t('fam.checkout.success')}</h1>
           <p className="lead">{t(`fam.checkout.toast.${item}`)}</p>
           <Card tone="flat" className="mt-12" style={{ width: '100%', textAlign: 'left' }}>
-            <div className="row" style={{ justifyContent: 'space-between' }}><span className="strong">{t(`fam.checkout.items.${item}`)}</span><span className="strong">{amount}</span></div>
+            <div className="row" style={{ justifyContent: 'space-between' }}><span className="strong">{t(`fam.checkout.items.${item}`)}</span><span className="strong">{shownAmount}</span></div>
             <div className="small muted mt-4">{t('fam.checkout.ref', { ref })}</div>
           </Card>
           <p className="small muted">{demoLine}</p>
@@ -1049,6 +1052,22 @@ export function FamilyCheckout() {
   };
   const payBtn = <Button disabled={phase === 'processing'} testId="pay" onClick={pay}>{phase === 'processing' ? t('fam.checkout.processing', { method: methodLabel }) : t('fam.checkout.payWith', { amount, method: methodLabel })}</Button>;
   const itemIcon = item === 'urgent' ? 'zap' : item === 'report' ? 'file' : item === 'chat_unlock' ? 'chat' : 'heart';
+  if (FREE_LAUNCH) {
+    // Free during launch: no payment screens. The plan is turned on at no charge and recorded as free_launch.
+    const turnOn = <Button block={!desk} disabled={phase === 'processing'} testId="pay" onClick={() => finish(t('live.freeMethod'), 'free_launch')}>{phase === 'processing' ? t('live.signin.working') : t('live.freeCta')}</Button>;
+    const body = (
+      <>
+        <div className="row gap-12 mt-14">
+          <span className="list-row__icon"><Icon name={itemIcon} size={20} /></span>
+          <div className="flex1"><div className="strong">{t(`fam.checkout.items.${item}`)}</div><div className="small muted">{t(`fam.checkout.notes.${item}`)}</div></div>
+        </div>
+        <Note className="mt-16" icon="check">{t('live.freeB', { price: amount })}</Note>
+      </>
+    );
+    return desk
+      ? <Screen tone="cream" side="family" nav={<FamilyNav />} desk="center"><div className="dcenter"><div className="dcard"><h1 className="h1" data-testid="free-launch">{t('live.freeT')}</h1>{body}<div className="dactions">{turnOn}</div></div></div></Screen>
+      : <Screen tone="cream" side="family" header={<TopBar back="f-plans" title={t('fam.checkout.title')} />} footer={<Footer>{turnOn}</Footer>}><div className="pad"><h1 className="h1" data-testid="free-launch">{t('live.freeT')}</h1>{body}</div></Screen>;
+  }
   const methodBody = (
     <>
       {method === 'qrph' && (

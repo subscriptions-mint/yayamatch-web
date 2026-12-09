@@ -9,6 +9,8 @@ export interface YmConfig {
   googleClientId?: string;
   /** 'paused' until real ID checks (Didit) are connected: no ID gate before chats, no test passes. */
   idChecks?: 'paused';
+  /** 'free_launch' while PayMongo isn't connected: paid plans are turned on at no charge and say so. */
+  payments?: 'free_launch';
 }
 
 declare global { interface Window { __YM_CONFIG__?: YmConfig } }
@@ -27,6 +29,9 @@ export const SEEDS_ON = !!CONFIG?.seedPassword;
 
 /** Live build with ID checks paused (Didit not connected yet): chats open without an ID check, and the ID check screens say it's coming. */
 export const ID_CHECKS_PAUSED = CONFIG?.idChecks === 'paused';
+
+/** Live build during the free launch (PayMongo not connected): plans say "Free during launch" and checkout turns them on at no charge. */
+export const FREE_LAUNCH = CONFIG?.payments === 'free_launch';
 
 /** Where Supabase, Didit and PayMongo send people back to. */
 export function appUrl(): string {

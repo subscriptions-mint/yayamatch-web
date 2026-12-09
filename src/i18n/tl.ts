@@ -393,7 +393,7 @@ export const tl: Dict = {
       googleSetup: 'Hindi pa maayos ang pag-sign in gamit ang Google. Gamitin na lang ang email.', googleRetry: 'Hindi natapos ang pag-sign in gamit ang Google. Pakisubukan ulit.',
       signin: 'Hindi gumana ang pag-sign in. Pakisubukan ulit.', sample: 'Hindi maka-sign in ang sample account.', photo: 'Hindi na-upload ang litrato. Pakisubukan ulit.',
     },
-    loading: 'Naglo-load…', payCancelled: 'Kinansela ang bayad. Walang nasingil sa’yo.', testPay: 'Test mode: walang perang gagalaw.',
+    loading: 'Naglo-load…', payCancelled: 'Kinansela ang bayad. Walang nasingil sa’yo.', testPay: 'Test mode: walang perang gagalaw.', freeNote: 'Libre habang bagong bukas: ₱0 ang lahat ng plan sa ngayon. Walang sisingilin.', freeFine: 'Libre habang bagong bukas. Walang sisingilin.', freeCta: 'I-on nang libre', freeT: 'Libre habang bagong bukas', freeB: 'Karaniwang {price} ito. Libre ito habang bago pa ang YayaMatch.', freeLine: 'Libre habang bagong bukas. Walang siningil.', freeMethod: 'Libre (bagong bukas)', freeDone: 'Naka-on na ang plan mo',
     confirming: 'Kinukumpirma ang bayad mo…', confirmingS: 'Ilang segundo lang ito kadalasan.', notYet: 'Wala pa kaming natatanggap na bayad. Kung nagbayad ka, lalabas ito dito maya-maya.', retry: 'Tingnan ulit',
     idWaiting: 'Kinukuha ang resulta…', idPausedT: 'Malapit na ang ID check', idPausedB: 'Pwede ka nang mag-chat kahit wala pa nito. Sasabihan ka namin kapag bukas na ang ID check.', idReviewT: 'Sinusuri pa ang ID mo', idReviewB: 'Ipapakita namin ang check at ang petsa kapag tapos na, kadalasan sa loob ng isang araw.',
     idFailT: 'Hindi namin na-check ang ID mo', idFailB: 'Subukan ulit gamit ang malinaw na litrato ng harap ng ID mo.', idRetry: 'Subukan ulit',

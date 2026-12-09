@@ -30,8 +30,8 @@ const APP = 'https://yayamatch.test/';
 const SEED_PW = 'sample-pass-123';
 const out = join(root, '.live-test');
 
-const buildLive = idChecks => execFileSync(process.execPath, [join(root, 'scripts/build.mjs'), '--live', '--out', out], {
-  env: { ...process.env, YM_SUPABASE_URL: SUPA, YM_SUPABASE_KEY: 'sb_publishable_test_key', YM_SEED_PASSWORD: SEED_PW, YM_APP_URL: APP, YM_GOOGLE_CLIENT_ID: 'test-client.apps.googleusercontent.com', YM_ID_CHECKS: idChecks },
+const buildLive = (idChecks, payments = 'test') => execFileSync(process.execPath, [join(root, 'scripts/build.mjs'), '--live', '--out', out], {
+  env: { ...process.env, YM_SUPABASE_URL: SUPA, YM_SUPABASE_KEY: 'sb_publishable_test_key', YM_SEED_PASSWORD: SEED_PW, YM_APP_URL: APP, YM_GOOGLE_CLIENT_ID: 'test-client.apps.googleusercontent.com', YM_ID_CHECKS: idChecks, YM_PAYMENTS: payments },
   stdio: ['ignore', 'ignore', 'inherit'],
 });
 buildLive('on');
@@ -575,7 +575,7 @@ check(await until(() => has('Payment cancelled')), 'cancelled checkout: toast');
 check(!page.url().includes('cancelled='), 'cancelled query removed');
 
 // ================= ID checks paused (the live default until Didit is connected) =================
-buildLive('paused');
+buildLive('paused', 'free_launch');
 mock.flags.idChecksRequired = false;
 mock.flags.diditLive = false;
 mock.T.checks = mock.T.checks.filter(c => !(c.user_id === carla && c.kind === 'household_id'));
@@ -593,6 +593,24 @@ if (pausedMatch) {
   await shot('f-chat-paused');
 }
 check(!mock.T.checks.some(c => c.user_id === carla && c.status === 'passed' && (c.kind === 'household_id' || c.kind === 'id')), 'paused: no ID check was recorded');
+// ================= Free during launch (PayMongo not connected) =================
+mock.flags.paymongoLive = false;
+mock.flags.paymongoCancel = false;
+mock.T.purchases = mock.T.purchases.filter(p => p.user_id !== carla);
+await page.goto(APP + '#f-plans');
+await page.reload();
+check(await until(() => has('Free during launch')), 'free launch: the plans say so');
+await visible('plan-pass');
+await tid('plan-pass').click();
+check((await tid('plans-continue').innerText()).includes('free'), 'free launch: the button says free');
+await tid('plans-continue').click();
+check(await visible('free-launch'), 'free launch: checkout shows no payment screens');
+check(!(await has('QR Ph')) && !(await has('Test mode')), 'free launch: no QR code and no test-mode wording');
+await shot('f-checkout-free');
+await tid('pay').click();
+check(await until(() => has('Nothing was charged') && has('Your plan is on')), 'free launch: done, nothing charged');
+check(mock.T.purchases.some(p => p.user_id === carla && p.item === 'pass' && p.status === 'paid' && p.method === 'free_launch'), 'free launch: the pass is on, recorded as free_launch');
+await shot('f-paid-free');
 
 check(errors.length === 0, 'no page errors: ' + errors.slice(0, 3).join(' | '));
 console.log(`\n${pass} checks passed, ${fail} failed`);

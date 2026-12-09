@@ -5,7 +5,8 @@
 //   node scripts/build.mjs --live    -> dist-live/: the app on Supabase. Reads from the environment:
 //        YM_SUPABASE_URL, YM_SUPABASE_KEY (default: live.config.json), YM_SEED_PASSWORD, YM_APP_URL (optional),
 //        YM_GOOGLE_CLIENT_ID (optional, public; default: live.config.json googleClientId),
-//        YM_ID_CHECKS (paused | on; default: live.config.json idChecks, else on)
+//        YM_ID_CHECKS (paused | on; default: live.config.json idChecks, else on),
+//        YM_PAYMENTS (free_launch | test; default: live.config.json payments, else test)
 //   --out <dir> writes somewhere else (the live e2e test uses this).
 import { build, context } from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync, rmSync, existsSync } from 'node:fs';
@@ -46,6 +47,8 @@ if (live) {
   }
   // ID checks: 'paused' until Didit is connected (live.config.json idChecks, or YM_ID_CHECKS=paused|on).
   if ((env.YM_ID_CHECKS || defaults.idChecks || 'on').trim() === 'paused') cfg.idChecks = 'paused';
+  // Payments: 'free_launch' until PayMongo is connected (live.config.json payments, or YM_PAYMENTS=free_launch|test).
+  if ((env.YM_PAYMENTS || defaults.payments || 'test').trim() === 'free_launch') cfg.payments = 'free_launch';
   configJs = `window.__YM_CONFIG__=${JSON.stringify(cfg).replace(/</g, '\\u003c')};`;
 }
 

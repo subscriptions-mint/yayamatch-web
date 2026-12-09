@@ -392,7 +392,7 @@ export const en = {
       googleSetup: 'Google sign-in is not set up correctly yet. Use email instead.', googleRetry: 'Google sign-in did not finish. Please try again.',
       signin: 'Sign-in did not work. Please try again.', sample: 'The sample account could not sign in.', photo: 'The photo did not upload. Please try again.',
     },
-    loading: 'Loading…', payCancelled: 'Payment cancelled. You were not charged.', testPay: 'Test mode: no money moves.',
+    loading: 'Loading…', payCancelled: 'Payment cancelled. You were not charged.', testPay: 'Test mode: no money moves.', freeNote: 'Free during launch: every plan costs ₱0 for now. Nothing is charged.', freeFine: 'Free during launch. Nothing is charged.', freeCta: 'Turn it on for free', freeT: 'Free during launch', freeB: 'This normally costs {price}. While YayaMatch is new, it is free.', freeLine: 'Free during launch. Nothing was charged.', freeMethod: 'Free during launch', freeDone: 'Your plan is on',
     confirming: 'Confirming your payment…', confirmingS: 'This usually takes a few seconds.', notYet: 'We have not received the payment yet. If you paid, it shows here shortly.', retry: 'Check again',
     idWaiting: 'Getting your result…', idPausedT: 'ID checks are coming soon', idPausedB: 'You can chat without one for now. We will tell you when the ID check opens.', idReviewT: 'Your ID is being reviewed', idReviewB: 'We show the check and its date once it is done, usually within a day.',
     idFailT: 'We could not check your ID', idFailB: 'Please try again with a clear photo of the front of your ID.', idRetry: 'Try again',

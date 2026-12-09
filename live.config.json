@@ -1,6 +1,7 @@
 {
-  "_note": "Public values for the live build: the Supabase project URL and its publishable key (safe in a browser), and idChecks ('paused' until Didit is connected; set YM_ID_CHECKS=on or remove it then). YM_SUPABASE_URL / YM_SUPABASE_KEY / YM_ID_CHECKS in the environment override them. Never put secret keys or the sample password here.",
+  "_note": "Public values for the live build: the Supabase project URL and its publishable key (safe in a browser); idChecks 'paused' until Didit is connected; payments 'free_launch' until PayMongo is connected. When PayMongo's live key goes into Supabase, remove payments here in the same change, or the plans will say free while PayMongo charges. YM_SUPABASE_URL / YM_SUPABASE_KEY / YM_ID_CHECKS / YM_PAYMENTS in the environment override these. Never put secret keys or the sample password here.",
   "supabaseUrl": "https://qvczthltbdefwefpsncd.supabase.co",
   "supabaseKey": "sb_publishable_R6MiXfrtugCVFauHRqGDwQ_ddYGsX0c",
-  "idChecks": "paused"
+  "idChecks": "paused",
+  "payments": "free_launch"
 }
