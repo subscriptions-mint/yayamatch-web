@@ -4,7 +4,7 @@ import type { Helper, Household, Chat, Message, PlanHow, PlanInput } from '../li
 import { useT, monthLabel, peso, pesoRange, daysLabel, clock, dayClock, quoteWho, workDaysLabel, hoursLabel, type T } from '../lib/i18n';
 import { Icon, Tag, Fact, CheckRow, Avatar, Sheet, Button, Waveform, Chip, Note, asset } from './ui';
 import { helperName } from '../lib/match';
-import { reportParty } from '../lib/actions';
+import { reportParty, deleteAccount } from '../lib/actions';
 import { toast } from '../lib/store';
 import { LIVE } from '../lib/config';
 import { PLAN_HOW } from '../data/constants';
@@ -343,3 +343,28 @@ export function PhotoOf({ h, className = '' }: { h: Helper; className?: string }
 }
 
 export { daysLabel, pesoRange };
+
+/** Live only: "Delete my account" row on the account screen, with a confirm sheet. */
+export function DeleteAccountRow() {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!LIVE) return null;
+  const go = () => { setBusy(true); void deleteAccount().then(ok => { if (!ok) setBusy(false); }); };
+  return (
+    <>
+      <button type="button" className="list-row" onClick={() => setOpen(true)} data-testid="delete-account">
+        <span className="list-row__icon"><Icon name="trash" size={19} /></span><div className="flex1"><b>{t('live.delT')}</b><small>{t('live.delS')}</small></div><Icon name="next" size={18} />
+      </button>
+      {open && (
+        <Sheet title={t('live.delSheetT')} onClose={() => { if (!busy) setOpen(false); }} testId="delete-sheet"
+          actions={<>
+            <Button kind="ghost" disabled={busy} onClick={() => setOpen(false)}>{t('common.cancel')}</Button>
+            <Button disabled={busy} onClick={go} testId="delete-confirm">{busy ? t('live.signin.working') : t('live.delConfirm')}</Button>
+          </>}>
+          <p style={{ fontSize: 15 }}>{t('live.delSheetB')}</p>
+        </Sheet>
+      )}
+    </>
+  );
+}

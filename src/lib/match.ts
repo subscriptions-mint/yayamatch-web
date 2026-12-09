@@ -4,7 +4,7 @@ import { HELPERS } from '../data/helpers';
 import { HOUSEHOLDS } from '../data/households';
 import { regionOf, FREE_LIKES_PER_DAY, FREE_OPEN_CHATS, minWageFor } from '../data/constants';
 import { today, getState } from './store';
-import { LIVE } from './config';
+import { LIVE, ID_CHECKS_PAUSED } from './config';
 
 // Demo: the sample data. Live: the cards loaded from Supabase into the store.
 const helpersOf = (s: AppState): Helper[] => (LIVE ? Object.values(s.live?.helpers ?? {}) : HELPERS);
@@ -60,7 +60,7 @@ export function discoverList(s: AppState): Helper[] {
     .filter(h => !f.likes.includes(h.id) && !f.passes.includes(h.id) && !f.matches.includes(h.id) && !f.blocked.includes(h.id))
     .filter(h => f.roleFilter === 'all' ? h.roles.some(r => f.roles.includes(r)) || f.roles.length === 0 : h.roles.includes(f.roleFilter))
     .filter(h => regionOf(h.city) === regionOf(f.city))
-    .filter(h => !adv || ((!fl.idOnly || !!h.checks.id) && (!fl.liveInOnly || h.arrangement === 'livein') && (fl.maxRate == null || h.rate <= fl.maxRate)
+    .filter(h => !adv || ((!fl.idOnly || ID_CHECKS_PAUSED || !!h.checks.id) && (!fl.liveInOnly || h.arrangement === 'livein') && (fl.maxRate == null || h.rate <= fl.maxRate)
       && (!fl.lang || h.languages.includes(fl.lang)) && h.years >= fl.minYears))
     .sort((a, b) => helperFit(f, b) - helperFit(f, a));
 }

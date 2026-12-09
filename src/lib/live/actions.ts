@@ -97,6 +97,22 @@ export async function signOut() {
   nav('welcome', undefined, { replace: true });
 }
 
+/** "Delete my account": the server removes the files, the sign-in and (by cascade) everything else. */
+export async function deleteAccount(): Promise<boolean> {
+  try {
+    const r = await fn<{ deleted?: boolean }>('delete-account', {});
+    if (!r?.deleted) throw new Error('not deleted');
+  } catch {
+    toast(tr('live.delFail'), { ms: 7000 });
+    return false;
+  }
+  googleSignedOut();
+  await signOutLive(); // the session is already gone on the server; this clears the device
+  nav('welcome', undefined, { replace: true });
+  toast(tr('live.delDone'), { ms: 6000 });
+  return true;
+}
+
 /** First choice after sign-up. The server keeps the side fixed afterwards. */
 export async function chooseSide(side: Side): Promise<boolean> {
   const st = getState();

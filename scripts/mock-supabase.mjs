@@ -339,6 +339,28 @@ export function createMock({ helpers, households, seedPassword, appUrl }) {
       Object.assign(p, { status: 'paid', paid_at: iso(), method: method ?? 'test', expires_at: HOURS[p.item] ? new Date(Date.now() + HOURS[p.item] * 3600_000).toISOString() : null });
       return ok({ status: 'paid', expires_at: p.expires_at, test: true });
     },
+    'delete-account'(me) {
+      if (!me) return ok({ error: 'not signed in' }, 401);
+      if (isDemo(me)) return ok({ error: 'the shared sample sign-ins cannot be deleted' }, 403);
+      // the real function removes the files and the auth user; the rest goes by ON DELETE CASCADE
+      for (const k of [...storage.keys()]) if (k.startsWith(`photos/${me}/`) || k.startsWith(`voice/${me}/`)) storage.delete(k);
+      const gone = new Set(T.matches.filter(m => m.family_id === me || m.helper_id === me).map(m => m.id));
+      T.messages = T.messages.filter(x => !gone.has(x.match_id));
+      T.hires = T.hires.filter(x => !gone.has(x.match_id));
+      T.matches = T.matches.filter(m => !gone.has(m.id));
+      T.likes = T.likes.filter(l => l.from_id !== me && l.to_id !== me);
+      T.passes = T.passes.filter(l => l.user_id !== me && l.target_id !== me);
+      T.blocks = T.blocks.filter(l => l.user_id !== me && l.blocked_id !== me);
+      T.reports = T.reports.filter(r => r.reporter_id !== me && r.target_id !== me);
+      T.purchases = T.purchases.filter(x => x.user_id !== me);
+      T.checks = T.checks.filter(x => x.user_id !== me);
+      T.helpers = T.helpers.filter(x => x.id !== me);
+      T.families = T.families.filter(x => x.id !== me);
+      T.profiles = T.profiles.filter(x => x.id !== me);
+      for (const [email, u] of [...users]) if (u.id === me) users.delete(email);
+      for (const [tok, uid] of [...tokens]) if (uid === me) tokens.delete(tok);
+      return ok({ deleted: true });
+    },
     'biodata-read'() {
       return ok({ mode: 'test', fields: { full_name: 'Kristine Villanueva', age: 27, city: 'Quezon City', roles: ['nanny', 'housekeeper'], years: { nanny: 5, housekeeper: 2 },
         skills: ['childcare', 'cooking', 'laundry', 'tutoring'], languages: ['tagalog', 'english'], rate: 12000, arrangement: 'live-out', days_off: ['sat', 'sun'] } });

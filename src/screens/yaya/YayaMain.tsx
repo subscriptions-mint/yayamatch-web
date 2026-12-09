@@ -3,7 +3,7 @@ import { useT, peso, pesoRange, monthLabel, daysLabel, dateLabel, dayClock, ago,
 import { useStore, setUi, toast, getState } from '../../lib/store';
 import { nav, back } from '../../lib/router';
 import { Screen, TopBar, Footer, Button, IconButton, Icon, Chip, Tag, Card, Note, Avatar, Sheet, TabBar, Toggle, Empty, Section, LangToggle, Fact } from '../../components/ui';
-import { HouseholdAvatar, householdLine, needLine, scheduleLine, QuoteCard, MessageView, TypingDots, lastPreview, ReportSheet, PlanSheet, ShareSheet, IdGate, SampleTag } from '../../components/domain';
+import { HouseholdAvatar, householdLine, needLine, scheduleLine, QuoteCard, MessageView, TypingDots, lastPreview, ReportSheet, PlanSheet, ShareSheet, IdGate, SampleTag, DeleteAccountRow } from '../../components/domain';
 import {
   interestHousehold, hideHousehold, unhideHousehold, resetHidden, toggleAvailable, sendYayaMessage, shareYayaNumber, planYayaCall, confirmYayaHired,
   setYayaVisible, readChat, blockParty, unblockParty, markMatchSeen, resetDemo, logout, enterSide, setLang, settle, watchChat, yayaCanSend,
@@ -869,6 +869,7 @@ export function YayaMe() {
               <button type="button" className="list-row" onClick={() => { logout('yaya'); if (!LIVE) nav('welcome', undefined, { replace: true }); }} data-testid="logout">
                 <span className="list-row__icon"><Icon name="logout" size={19} /></span><div className="flex1"><b>{t('fam.me.logout')}</b></div>
               </button>
+              <DeleteAccountRow />
             </section>
           </div>
         </div>
@@ -936,6 +937,7 @@ export function YayaMe() {
           <button type="button" className="list-row" onClick={() => { logout('yaya'); if (!LIVE) nav('welcome', undefined, { replace: true }); }} data-testid="logout">
             <span className="list-row__icon"><Icon name="logout" size={19} /></span><div className="flex1"><b>{t('fam.me.logout')}</b></div>
           </button>
+          <DeleteAccountRow />
         </Card>
         <div className="spacer" />
       </div>

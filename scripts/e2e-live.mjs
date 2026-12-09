@@ -610,7 +610,23 @@ await shot('f-checkout-free');
 await tid('pay').click();
 check(await until(() => has('Nothing was charged') && has('Your plan is on')), 'free launch: done, nothing charged');
 check(mock.T.purchases.some(p => p.user_id === carla && p.item === 'pass' && p.status === 'paid' && p.method === 'free_launch'), 'free launch: the pass is on, recorded as free_launch');
+await tid('checkout-done').click();
+await page.goto(APP + '#f-me');
+check(await until(() => has('Free during launch')) && !(await has('free_launch')), 'free launch: the account shows it as free, not the raw code');
 await shot('f-paid-free');
+
+// ================= Delete my account =================
+await page.goto(APP + '#f-me');
+await visible('delete-account');
+await tid('delete-account').click();
+check(await visible('delete-sheet'), 'delete: asks first');
+await shot('f-delete-sheet');
+await tid('delete-confirm').click();
+check(await at('#welcome'), 'delete: signed out to the welcome screen');
+check(mock.calls.includes('fn:delete-account'), 'delete: the server function ran');
+check(!mock.users.has('carla@example.com') && !mock.T.families.some(f => f.id === carla) && !mock.T.profiles.some(p => p.id === carla), 'delete: the account and its card are gone');
+check(!mock.T.matches.some(m => m.family_id === carla) && !mock.T.purchases.some(p => p.user_id === carla), 'delete: matches and purchases are gone');
+check(await has('deleted') || (await page.evaluate(() => document.body.innerText)).includes('deleted'), 'delete: says the account is deleted');
 
 check(errors.length === 0, 'no page errors: ' + errors.slice(0, 3).join(' | '));
 console.log(`\n${pass} checks passed, ${fail} failed`);

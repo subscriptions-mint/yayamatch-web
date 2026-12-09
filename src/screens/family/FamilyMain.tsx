@@ -6,7 +6,7 @@ import {
   Screen, TopBar, Footer, Button, IconButton, Icon, Chip, Tag, Card, Note, Avatar, Sheet, TabBar, Toggle, Empty, Section, QrCode, Field, LangToggle, Fact, asset,
 } from '../../components/ui';
 import {
-  helperChecks, helperRoles, VoicePlayer, QuoteCard, HelperFacts, startTag, MessageView, TypingDots, lastPreview, ReportSheet, PlanSheet, IdGate, SampleTag, HelperPhoto, hearLabel, availabilityLine,
+  helperChecks, helperRoles, VoicePlayer, QuoteCard, HelperFacts, startTag, MessageView, TypingDots, lastPreview, ReportSheet, PlanSheet, IdGate, SampleTag, HelperPhoto, hearLabel, availabilityLine, DeleteAccountRow,
 } from '../../components/domain';
 import {
   likeHelper, passHelper, resetPasses, setRoleFilter, setFilters, sendFamilyMessage, familyCanSend, planFamilyCall, markFamilyHired, toggleChecklist,
@@ -16,7 +16,7 @@ import {
 import {
   discoverList, likedYouList, likedYouCount, helperById, helperName, hasPass, isPremium, urgentOn, likesLeft, chatUnlocked, reportUnlocked, planLeft, openFreeChats, freeChatCap,
 } from '../../lib/match';
-import { LIVE, FREE_LAUNCH } from '../../lib/config';
+import { LIVE, FREE_LAUNCH, ID_CHECKS_PAUSED } from '../../lib/config';
 import { ROLES, PRICES, FREE_LIKES_PER_DAY, QR_TTL_SEC, type Product, type Role, minWageFor, regionOf } from '../../data/constants';
 import type { Helper } from '../../lib/types';
 import { NotFound } from '../shared/Shared';
@@ -211,7 +211,7 @@ function FiltersSheet({ onClose }: { onClose: () => void }) {
       </div>
       {locked && <Note className="mt-16" tone="info" icon="lock">{t('fam.discover.fLocked')}</Note>}
       <div style={{ opacity: locked ? 0.5 : 1, pointerEvents: locked ? 'none' : undefined }} aria-disabled={locked ? 'true' : 'false'}>
-        <div className="row mt-16" style={{ justifyContent: 'space-between' }}><span className="label">{t('fam.discover.fIdOnly')}</span><Toggle on={fl.idOnly} onChange={v => setFl({ ...fl, idOnly: v })} label={t('fam.discover.fIdOnly')} /></div>
+        {!ID_CHECKS_PAUSED && <div className="row mt-16" style={{ justifyContent: 'space-between' }}><span className="label">{t('fam.discover.fIdOnly')}</span><Toggle on={fl.idOnly} onChange={v => setFl({ ...fl, idOnly: v })} label={t('fam.discover.fIdOnly')} /></div>}
         <div className="row mt-14" style={{ justifyContent: 'space-between' }}><span className="label">{t('fam.discover.fLiveIn')}</span><Toggle on={fl.liveInOnly} onChange={v => setFl({ ...fl, liveInOnly: v })} label={t('fam.discover.fLiveIn')} /></div>
         <div className="label mt-16">{t('fam.discover.fMaxRate')}</div>
         <div className="chips">
@@ -256,7 +256,7 @@ function FilterRail({ roleChips }: { roleChips: (Role | 'all')[] }) {
         {locked && <Tag tone="navy" icon="lock">{t('fam.plans.passTitle')}</Tag>}
       </div>
       <div className={`frail__adv${locked ? ' is-locked' : ''}`}>
-        <div className="frail__row"><span className="label">{lock}{t('fam.discover.fIdOnly')}</span><Toggle on={fl.idOnly} onChange={v => set({ idOnly: v })} label={t('fam.discover.fIdOnly')} /></div>
+        {!ID_CHECKS_PAUSED && <div className="frail__row"><span className="label">{lock}{t('fam.discover.fIdOnly')}</span><Toggle on={fl.idOnly} onChange={v => set({ idOnly: v })} label={t('fam.discover.fIdOnly')} /></div>}
         <div className="frail__row"><span className="label">{lock}{t('fam.discover.fLiveIn')}</span><Toggle on={fl.liveInOnly} onChange={v => set({ liveInOnly: v })} label={t('fam.discover.fLiveIn')} /></div>
         <div className="frail__group">
           <div className="label">{lock}{t('fam.discover.fMaxRate')}</div>
@@ -402,7 +402,7 @@ export function HelperProfile({ id }: { id: string }) {
                 <div className="row gap-8 mt-12" style={{ justifyContent: 'space-between' }}>
                   <span className="small muted">{t('fam.profile.checksNote')}</span>
                   <button type="button" className="topbar__link" style={{ fontSize: 14, padding: 0, whiteSpace: 'nowrap' }} onClick={() => setFull(true)} data-testid="full-report">
-                    {reportUnlocked(f, id) ? t('fam.profile.seeReport') : t('fam.profile.fullReport', { price: peso(PRICES.report) })}
+                    {reportUnlocked(f, id) ? t('fam.profile.seeReport') : FREE_LAUNCH ? t('live.freeReport') : t('fam.profile.fullReport', { price: peso(PRICES.report) })}
                   </button>
                 </div>
               </Card>
@@ -504,7 +504,7 @@ export function HelperProfile({ id }: { id: string }) {
             <div className="row gap-8 mt-12" style={{ justifyContent: 'space-between' }}>
               <span className="small muted">{t('fam.profile.checksNote')}</span>
               <button type="button" className="topbar__link" style={{ fontSize: 13, padding: 0, whiteSpace: 'nowrap' }} onClick={() => setFull(true)} data-testid="full-report">
-                {reportUnlocked(f, id) ? t('fam.profile.seeReport') : t('fam.profile.fullReport', { price: peso(PRICES.report) })}
+                {reportUnlocked(f, id) ? t('fam.profile.seeReport') : FREE_LAUNCH ? t('live.freeReport') : t('fam.profile.fullReport', { price: peso(PRICES.report) })}
               </button>
             </div>
           </Card>
@@ -530,7 +530,7 @@ function FullReportSheet({ h, onClose }: { h: Helper; onClose: () => void }) {
   if (!open) {
     return (
       <Sheet title={t('fam.profile.rBuyTitle')} onClose={onClose} testId="report-buy"
-        actions={<><Button onClick={() => { onClose(); startCheckout('report', 'f-helper-' + h.id, h.id); }} testId="buy-report">{t('fam.profile.rBuy', { price: peso(PRICES.report) })}</Button>
+        actions={<><Button onClick={() => { onClose(); startCheckout('report', 'f-helper-' + h.id, h.id); }} testId="buy-report">{FREE_LAUNCH ? t('live.freeBuyReport') : t('fam.profile.rBuy', { price: peso(PRICES.report) })}</Button>
           <Button kind="ghost" onClick={() => { onClose(); startCheckout('premium', 'f-helper-' + h.id); }}>{t('fam.profile.rPremium')}</Button></>}>
         <p className="lead" style={{ marginTop: 0 }}>{t('fam.profile.rBuyBody')}</p>
       </Sheet>
@@ -723,14 +723,14 @@ export function FamilyChat({ id, hireOpen = false }: { id: string; hireOpen?: bo
           <div className="row" style={{ justifyContent: 'center', color: 'var(--coral-deep)' }}><Icon name="lock" size={22} /></div>
           <div className="strong mt-6" style={{ fontSize: 15 }}>{t('chat.openerUsedTitle')}</div>
           <div className="small muted mt-4" style={{ fontSize: 13 }}>{t('chat.openerUsedBody', { name: h.firstName })}</div>
-          <div className="mt-12"><Button size="md" onClick={() => openPlans('chat', 'f-chat-' + id, id)} testId="keep-chatting">{t('chat.keepChatting', { price: peso(PRICES.chat_unlock) })}</Button></div>
+          <div className="mt-12"><Button size="md" onClick={() => openPlans('chat', 'f-chat-' + id, id)} testId="keep-chatting">{FREE_LAUNCH ? t('live.freeKeepChatting') : t('chat.keepChatting', { price: peso(PRICES.chat_unlock) })}</Button></div>
         </div>
       )}
       {can === 'capped' && (
         <div className="sys-card sys-card--dashed">
           <div className="strong" style={{ fontSize: 15 }}>{t('chat.cappedTitle', { n: freeChatCap })}</div>
           <div className="small muted mt-4">{t('chat.cappedBody', { n: freeChatCap })}</div>
-          <div className="mt-12"><Button size="md" onClick={() => openPlans('chats', 'f-chat-' + id, id)}>{t('chat.keepChatting', { price: peso(PRICES.chat_unlock) })}</Button></div>
+          <div className="mt-12"><Button size="md" onClick={() => openPlans('chats', 'f-chat-' + id, id)}>{FREE_LAUNCH ? t('live.freeKeepChatting') : t('chat.keepChatting', { price: peso(PRICES.chat_unlock) })}</Button></div>
         </div>
       )}
     </div>
@@ -851,12 +851,12 @@ export function FamilyPlans() {
   const desk = useIsDesktop();
   const title = target && showUnlock ? t('fam.plans.title', { name: target.firstName }) : t('fam.plans.titleGeneric');
   const ctxLine = ctx.kind === 'limit' ? t('fam.plans.ctxLimit') : ctx.kind === 'filters' ? t('fam.plans.ctxFilters') : ctx.kind === 'likes' ? t('fam.plans.ctxLikes')
-    : ctx.kind === 'chats' ? t('fam.plans.ctxChats', { n: freeChatCap }) : ctx.kind === 'report' ? t('fam.plans.ctxReport', { price: peso(PRICES.report) }) : null;
+    : ctx.kind === 'chats' ? t('fam.plans.ctxChats', { n: freeChatCap }) : ctx.kind === 'report' ? (FREE_LAUNCH ? t('live.freeCtxReport') : t('fam.plans.ctxReport', { price: peso(PRICES.report) })) : null;
   const plan = (item: Product, name: string, per: string, lines: string[], ribbon?: string) => (
     <button type="button" className={`plan${pick === item ? ' is-on' : ''}`} aria-pressed={pick === item ? 'true' : 'false'} onClick={() => setPick(item)} data-testid={`plan-${item}`}>
       {ribbon && <span className="plan__ribbon"><Tag tone="solid">{ribbon}</Tag></span>}
       <span className="plan__top"><span className="radio" /><span className="plan__name">{name}</span>
-        <span className="plan__price"><b>{peso(PRICES[item])}</b><small>{per}</small></span></span>
+        <span className="plan__price"><b>{peso(FREE_LAUNCH ? 0 : PRICES[item])}</b><small>{FREE_LAUNCH && <s>{peso(PRICES[item])}</s>} {per}</small></span></span>
       <ul>{lines.map(l => <li key={l}><Icon name="check" size={15} sw={2.6} />{l}</li>)}</ul>
     </button>
   );
@@ -869,7 +869,7 @@ export function FamilyPlans() {
       <button type="button" className={`plan dplan${pick === item ? ' is-on' : ''}${item === 'pass' ? ' dplan--hi' : ''}`} aria-pressed={pick === item ? 'true' : 'false'} onClick={() => setPick(item)} data-testid={`plan-${item}`}>
         {ribbon && <span className="plan__ribbon"><Tag tone="solid">{ribbon}</Tag></span>}
         <span className="dplan__head"><span className="radio" /><span className="plan__name">{name}</span>{current === item && <Tag tone="ok">{t('desk.plans.current')}</Tag>}</span>
-        <span className="dplan__price"><b>{peso(PRICES[item])}</b><small>{per}</small></span>
+        <span className="dplan__price"><b>{peso(FREE_LAUNCH ? 0 : PRICES[item])}</b><small>{FREE_LAUNCH && <s>{peso(PRICES[item])}</s>} {per}</small></span>
         <ul>{lines.map(l => <li key={l}><Icon name="check" size={16} sw={2.6} />{l}</li>)}</ul>
       </button>
     );
@@ -895,8 +895,8 @@ export function FamilyPlans() {
         </div>
         <button type="button" className="banner urgent-strip" onClick={() => startCheckout('urgent', 'f-discover')} data-testid="urgent">
           <span className="urgent-strip__icon"><Icon name="zap" size={22} /></span>
-          <span className="flex1"><strong>{t('fam.plans.urgentT')}</strong> {t('fam.plans.urgentBody', { price: peso(PRICES.urgent) })}</span>
-          <span className="urgent-strip__price">{peso(PRICES.urgent)}<Icon name="next" size={18} /></span>
+          <span className="flex1"><strong>{t('fam.plans.urgentT')}</strong> {FREE_LAUNCH ? t('live.freeUrgentBody') : t('fam.plans.urgentBody', { price: peso(PRICES.urgent) })}</span>
+          <span className="urgent-strip__price">{peso(FREE_LAUNCH ? 0 : PRICES.urgent)}<Icon name="next" size={18} /></span>
         </button>
         <section className="faq">
           <h2 className="h2">{t('desk.plans.faqT')}</h2>
@@ -921,7 +921,7 @@ export function FamilyPlans() {
         {plan('premium', t('fam.plans.premiumTitle'), t('fam.plans.premiumPer'), [t('fam.plans.premiumF1'), t('fam.plans.premiumF2')], t('fam.plans.premiumRibbon'))}
         <button type="button" className="banner mt-14" style={{ background: '#fff', border: '1.5px solid var(--line)' }} onClick={() => startCheckout('urgent', 'f-discover')} data-testid="urgent">
           <span style={{ color: 'var(--coral-deep)' }}><Icon name="zap" size={20} /></span>
-          <span className="flex1"><strong style={{ fontWeight: 600 }}>{t('fam.plans.urgentT')}</strong> {t('fam.plans.urgentBody', { price: peso(PRICES.urgent) })}</span>
+          <span className="flex1"><strong style={{ fontWeight: 600 }}>{t('fam.plans.urgentT')}</strong> {FREE_LAUNCH ? t('live.freeUrgentBody') : t('fam.plans.urgentBody', { price: peso(PRICES.urgent) })}</span>
           <Icon name="next" size={18} />
         </button>
         <div className="spacer" />
@@ -1439,7 +1439,7 @@ function FamilyLikesDesk() {
               <h2 className="h3">{likedN === 1 ? t('fam.inbox.likesLockedOne') : t('fam.inbox.likesLockedTitle', { n: likedN })}</h2>
               <p className="muted mt-4">{t('fam.inbox.likesLockedBody')}</p>
             </div>
-            <Button icon="lock" block={false} onClick={() => openPlans('likes', 'f-likes')} testId="unlock-likes">{t('desk.likes.cta', { price: peso(PRICES.pass) })}</Button>
+            <Button icon="lock" block={false} onClick={() => openPlans('likes', 'f-likes')} testId="unlock-likes">{FREE_LAUNCH ? t('live.freeLikes') : t('desk.likes.cta', { price: peso(PRICES.pass) })}</Button>
           </div>
           <div className="lgrid" aria-hidden="true">
             {(liked.length ? liked.map(h => h.photo) : Array.from({ length: Math.min(likedN, 8) }, () => '')).map((photo, i) => (
@@ -1544,7 +1544,7 @@ export function FamilyMe() {
               <h2 className="h3">{t('fam.me.purchases')}</h2>
               {f.purchases.length === 0 ? <p className="small muted mt-8">{t('fam.me.noPurchases')}</p> : f.purchases.map(p => (
                 <div key={p.id} className="list-row" style={{ cursor: 'default' }}>
-                  <div className="flex1"><b>{t(`fam.checkout.items.${p.item}`)}</b><small>{p.method} · {t('fam.checkout.ref', { ref: p.ref })} · {ago(t, p.at)}</small></div><span className="strong">{peso(p.amount)}</span>
+                  <div className="flex1"><b>{t(`fam.checkout.items.${p.item}`)}</b><small>{p.method === 'free_launch' ? t('live.freeMethod') : p.method} · {t('fam.checkout.ref', { ref: p.ref })} · {ago(t, p.at)}</small></div><span className="strong">{peso(p.method === 'free_launch' ? 0 : p.amount)}</span>
                 </div>
               ))}
             </section>
@@ -1563,6 +1563,7 @@ export function FamilyMe() {
               <button type="button" className="list-row" onClick={() => { logout('family'); if (!LIVE) nav('welcome', undefined, { replace: true }); }} data-testid="logout">
                 <span className="list-row__icon"><Icon name="logout" size={19} /></span><div className="flex1"><b>{t('fam.me.logout')}</b></div>
               </button>
+              <DeleteAccountRow />
             </section>
           </div>
         </div>
@@ -1625,7 +1626,7 @@ export function FamilyMe() {
           <Card style={{ padding: '4px 16px' }}>
             {f.purchases.length === 0 ? <p className="small muted" style={{ padding: '12px 0' }}>{t('fam.me.noPurchases')}</p> : f.purchases.map(p => (
               <div key={p.id} className="list-row" style={{ cursor: 'default' }}>
-                <div className="flex1"><b>{t(`fam.checkout.items.${p.item}`)}</b><small>{p.method} · {t('fam.checkout.ref', { ref: p.ref })} · {ago(t, p.at)}</small></div><span className="strong">{peso(p.amount)}</span>
+                <div className="flex1"><b>{t(`fam.checkout.items.${p.item}`)}</b><small>{p.method === 'free_launch' ? t('live.freeMethod') : p.method} · {t('fam.checkout.ref', { ref: p.ref })} · {ago(t, p.at)}</small></div><span className="strong">{peso(p.method === 'free_launch' ? 0 : p.amount)}</span>
               </div>
             ))}
           </Card>
@@ -1645,6 +1646,7 @@ export function FamilyMe() {
           <button type="button" className="list-row" onClick={() => { logout('family'); if (!LIVE) nav('welcome', undefined, { replace: true }); }} data-testid="logout">
             <span className="list-row__icon"><Icon name="logout" size={19} /></span><div className="flex1"><b>{t('fam.me.logout')}</b></div>
           </button>
+          <DeleteAccountRow />
         </Card>
         <div className="spacer" />
       </div>

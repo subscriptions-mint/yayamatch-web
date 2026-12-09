@@ -52,6 +52,9 @@ export function resetDemo() {
   setUi({ checkout: null, editing: false, activeChat: null, plansCtx: null, idReturn: null });
   toast(translate(lang, 'toasts.reset'));
 }
+/** Live only: delete the signed-in account. */
+export function deleteAccount(): Promise<boolean> { return live.deleteAccount(); }
+
 export function logout(side: 'family' | 'yaya') {
   if (LIVE) { void live.signOut(); return; }
   setState(s => { if (side === 'family') s.family.verified = false; else s.yaya.verified = false; });
