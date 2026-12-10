@@ -147,15 +147,24 @@ export async function deleteAccount(): Promise<boolean> {
   return true;
 }
 
-/** First choice after sign-up. The server keeps the side fixed afterwards. */
-export async function chooseSide(side: Side): Promise<boolean> {
+/**
+ * First choice after sign-up. The side can change until the account has a card; after that the server
+ * keeps it. Returns the side the server actually saved, which is the one to continue with.
+ */
+export async function chooseSide(side: Side): Promise<Side | null> {
   const st = getState();
   const lang = st.langChosen ? st.lang : side === 'yaya' ? 'tl' : 'en';
+  let saved: Side = side;
   try {
-    await db.update('profiles', `id=eq.${me()}`, { side, lang }, false);
-  } catch (e) { toast(friendlyError(e)); return false; }
-  setState(d => { d.live!.side = side; d.lang = lang; d[side].verified = true; });
-  return true;
+    const rows = await db.update<{ side: Side | null; lang: 'en' | 'tl' | null }>('profiles', `id=eq.${me()}`, { side, lang }, true);
+    const row = rows[0];
+    if (!row) { toast(tr('live.err.generic')); return null; }
+    if (row.side === 'family' || row.side === 'yaya') saved = row.side;
+  } catch (e) { toast(friendlyError(e)); return null; }
+  const savedLang = saved === side ? lang : st.langChosen ? st.lang : saved === 'yaya' ? 'tl' : 'en';
+  setState(d => { d.live!.side = saved; d.lang = savedLang; d[saved].verified = true; });
+  if (saved !== side) toast(tr(saved === 'family' ? 'live.sideKeptFamily' : 'live.sideKeptYaya'), { ms: 7000 });
+  return saved;
 }
 
 let langTimer: number | null = null;

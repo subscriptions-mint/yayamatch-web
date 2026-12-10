@@ -577,7 +577,14 @@ export function createMock({ helpers, households, seedPassword, appUrl }) {
         const hits = applyFilters(rows.filter(r => canRead(table, r, me) && canWrite(table, r, me, 'update')), params);
         for (const r of hits) {
           const patch = { ...body };
-          if (table === 'profiles' && !isAdmin(me)) { delete patch.role; delete patch.is_seed; delete patch.demo_login; if (r.side) delete patch.side; }
+          if (table === 'profiles' && !isAdmin(me)) {
+            delete patch.role; delete patch.is_seed; delete patch.demo_login;
+            if (r.onboarded) patch.onboarded = true;
+            // 0010: the side stays open until the account has a card or has finished onboarding
+            const hasCard = T.families.some(x => x.id === r.id) || T.helpers.some(x => x.id === r.id);
+            if (r.side && (r.onboarded || hasCard)) delete patch.side;
+            if ('side' in patch && patch.side == null) delete patch.side;
+          }
           if (table === 'checks') for (const k of Object.keys(patch)) if (!['status', 'note', 'updated_at'].includes(k)) return err(403, `permission denied for column ${k}`, '42501');
           Object.assign(r, patch);
         }

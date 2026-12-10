@@ -4,7 +4,7 @@ import { getState, setState, resetState, toast, getUi, setUi, today, defaultLive
 import type { AppState, Helper, Household, Purchase, FamilyState, Side } from '../types';
 import { translate } from '../i18n';
 import { nav } from '../router';
-import { db, auth, getSession, setSession, refresh, onSession, inList, isMissing, ApiError, type Session } from './client';
+import { db, auth, getSession, refresh, onSession, inList, isMissing, ApiError, type Session } from './client';
 import { subscribeMessages, closeRealtime, updateRealtimeToken } from './realtime';
 import { BOOT } from './boot';
 import * as M from './map';

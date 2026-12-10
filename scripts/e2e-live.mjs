@@ -366,6 +366,11 @@ check(await until(() => has('already an account')), 'sign-up with a taken email 
 check((await tid('email-mode-in').getAttribute('aria-pressed')) === 'true', '…and switches to Sign in');
 await shot('auth-email-signin');
 await tid('email-mode-up').click();
+check((await tid('email').getAttribute('autocomplete')) === 'username' && (await tid('password').getAttribute('autocomplete')) === 'new-password', 'sign-up fields tell password managers: username + new-password');
+check(await page.locator('form[data-testid=email-form] [data-testid=password]').count() === 1, 'sign-in fields sit in a form');
+await tid('email-mode-in').click();
+check((await tid('password').getAttribute('autocomplete')) === 'current-password', 'sign-in password: current-password');
+await tid('email-mode-up').click();
 await tid('email').fill('carla@example.com');
 await tid('password').fill('carla-pass-1');
 await tid('password-show').click();
@@ -375,6 +380,19 @@ await tid('email-go').click();
 check(await visible('side-picker'), 'new account: signed in at once, then picks a side');
 check(fakes.emails.length === mailsBefore, 'no confirmation email');
 const carla = uidOf('carla@example.com');
+// once an account has a card its side stays: a stale picker continues on the saved side and says so
+mock.prof(carla).side = 'yaya';
+mock.T.helpers.push({ id: carla, name: 'Carla', visible: false, quotes: [], experience: [], helper_notes: [] });
+await tid('path-family').click();
+check(await at('#y-biodata'), 'side kept once there is a card -> continues as that side');
+check(await until(() => has('Naka-set up na bilang yaya')), '…and says the account is already a yaya');
+check(mock.prof(carla).side === 'yaya', '…server side unchanged');
+mock.T.helpers = mock.T.helpers.filter(h => h.id !== carla);
+mock.prof(carla).side = null;
+await page.reload();
+check(await visible('side-picker'), 'no side yet -> picker again');
+// before a card exists the side can still change (the user's 10 Dec test: yaya first, then family)
+mock.prof(carla).side = 'yaya';
 await tid('path-family').click();
 check(await at('#f-needs'), 'family side -> onboarding');
 check(mock.prof(carla).side === 'family' && mock.prof(carla).lang === 'en', 'side and language saved');

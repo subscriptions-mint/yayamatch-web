@@ -166,9 +166,11 @@ export function Tile({ icon, title, sub, on, onClick, testId }: { icon: string; 
 }
 
 // ---------- forms ----------
-export function Field({ label, value, onChange, prefix, icon, hint, error, inputMode, maxLength, placeholder, autoFocus, testId, onEnter, type = 'text' }: {
+export function Field({ label, value, onChange, prefix, icon, hint, error, inputMode, maxLength, placeholder, autoFocus, testId, onEnter, type = 'text', autoComplete, name }: {
   label: string; value: string; onChange: (v: string) => void; prefix?: string; icon?: string; hint?: ReactNode; error?: string | null; inputMode?: string;
   maxLength?: number; placeholder?: string; autoFocus?: boolean; testId?: string; onEnter?: () => void; type?: string;
+  /** Lets browsers and password managers fill and save the field, e.g. 'email', 'current-password', 'new-password'. */
+  autoComplete?: string; name?: string;
 }) {
   const id = useId();
   return (
@@ -177,7 +179,7 @@ export function Field({ label, value, onChange, prefix, icon, hint, error, input
       <div className={`input${error ? ' is-error' : ''}`}>
         {icon && <span className="input__icon"><Icon name={icon} size={20} /></span>}
         {prefix && <span className="input__prefix">{prefix}</span>}
-        <input id={id} type={type} value={value} inputMode={inputMode} maxLength={maxLength} placeholder={placeholder} autoFocus={autoFocus} data-testid={testId}
+        <input id={id} name={name} type={type} value={value} inputMode={inputMode} maxLength={maxLength} placeholder={placeholder} autoFocus={autoFocus} autoComplete={autoComplete} data-testid={testId}
           aria-invalid={error ? 'true' : 'false'} onChange={e => onChange((e.target as HTMLInputElement).value)}
           onKeyDown={e => { if (e.key === 'Enter') onEnter?.(); }} />
       </div>

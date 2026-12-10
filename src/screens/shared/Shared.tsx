@@ -443,9 +443,10 @@ function LiveWelcome() {
   const [busy, setBusy] = useState<Side | null>(null);
   const signedIn = L?.status === 'in';
   const pick = (side: Side) => {
+    if (busy) return; // the landing's own buttons stay clickable while the first choice saves
     setBusy(side);
     enterSide(side);
-    settle(chooseSide(side), ok => { setBusy(null); if (ok) nav(side === 'family' ? 'f-needs' : 'y-biodata'); });
+    settle(chooseSide(side), saved => { setBusy(null); if (saved) nav(saved === 'family' ? 'f-needs' : 'y-biodata'); });
   };
   const toSignin = () => document.getElementById('signin')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   const cta = signedIn ? <SidePicker onPick={pick} busy={busy} /> : <SignInOptions />;
@@ -533,10 +534,14 @@ export function AuthEmail() {
           options={[{ v: 'up', label: t('live.email.tabUp') }, { v: 'in', label: t('live.email.tabIn') }]} />
         <h1 className="h1 h1--xl mt-18" data-testid="email-title">{mode === 'up' ? t('live.email.titleUp') : t('live.email.titleIn')}</h1>
         <p className="lead">{mode === 'up' ? t('live.email.bodyUp') : t('live.email.bodyIn')}</p>
-        <div className="stack gap-12 mt-18">
+        {/* A real form with autocomplete hints, so browsers and password managers can fill and save the sign-in.
+            Enter and the footer button both call submit(); the form itself never posts. */}
+        <form className="stack gap-12 mt-18" onSubmit={e => e.preventDefault()} noValidate data-testid="email-form">
           <Field label={t('live.email.label')} value={email} type="email" inputMode="email" icon="mail" placeholder={t('live.email.ph')} testId="email"
+            name="email" autoComplete="username"
             onChange={v => { setEmail(v.slice(0, 120)); setEmailErr(null); setNote(null); }} onEnter={submit} error={emailErr} />
           <Field label={t('live.email.pw')} value={pw} type={show ? 'text' : 'password'} icon="lock" testId="password"
+            name="password" autoComplete={mode === 'up' ? 'new-password' : 'current-password'}
             hint={mode === 'up' ? t('live.email.pwHint') : undefined} error={pwErr}
             onChange={v => { setPw(v.slice(0, 72)); setPwErr(null); setNote(null); }} onEnter={submit} />
           <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -544,7 +549,7 @@ export function AuthEmail() {
             {mode === 'in' && <button type="button" className="topbar__link" style={{ padding: 0 }} onClick={() => { keepEmail(email.trim().toLowerCase()); nav('auth-forgot'); }} data-testid="forgot-open">{t('live.email.forgot')}</button>}
           </div>
           {note && <Note tone="warn" icon="info" className="mt-8"><span data-testid="email-note">{note}</span></Note>}
-        </div>
+        </form>
         <div className="spacer" />
       </div>
     </Screen>
@@ -585,6 +590,7 @@ export function AuthForgot() {
           <p className="lead">{t('live.forgot.body')}</p>
           <div className="mt-24">
             <Field label={t('live.email.label')} value={email} type="email" inputMode="email" icon="mail" placeholder={t('live.email.ph')} testId="forgot-email"
+              name="email" autoComplete="username"
               onChange={v => { setEmail(v.slice(0, 120)); setErr(null); }} onEnter={submit} error={err} />
           </div>
         </>}
@@ -624,11 +630,12 @@ export function AuthReset() {
         <h1 className="h1 h1--xl mt-12">{t('live.reset.title')}</h1>
         {dead ? <Note tone="warn" icon="info" className="mt-16"><span data-testid="reset-dead">{token ? t('live.reset.invalid') : t('live.reset.missing')}</span></Note> : <>
           <p className="lead">{t('live.reset.body')}</p>
-          <div className="stack gap-12 mt-24">
+          <form className="stack gap-12 mt-24" onSubmit={e => e.preventDefault()} noValidate>
             <Field label={t('live.reset.label')} value={pw} type={show ? 'text' : 'password'} icon="lock" testId="reset-password"
+              name="new-password" autoComplete="new-password"
               onChange={v => { setPw(v.slice(0, 72)); setErr(null); }} onEnter={submit} error={err} />
             <button type="button" className="topbar__link" style={{ padding: 0, alignSelf: 'flex-start' }} onClick={() => setShow(x => !x)}>{show ? t('live.email.hide') : t('live.email.show')}</button>
-          </div>
+          </form>
         </>}
         <div className="spacer" />
       </div>
